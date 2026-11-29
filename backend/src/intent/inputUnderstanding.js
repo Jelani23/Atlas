@@ -3,7 +3,7 @@
 const { isScreenRequest } = require('../../../shared/screenIntent');
 const { parseVisualWordle } = require('../../../shared/visualWordleIntent');
 const KINDS = ['chat', 'request', 'clarify'];
-const DOMAINS = ['general', 'screen', 'wordle', 'tools', 'devices'];
+const DOMAINS = ['general', 'screen', 'wordle', 'tools', 'devices', 'fantasyFacts'];
 const ACTIONS = ['none', 'inspect', 'start', 'read', 'stop', 'execute'];
 const schema = { type: 'object', additionalProperties: false, required: ['wholeMessage', 'clauses'], properties: {
     wholeMessage: { type: 'boolean' },
@@ -24,7 +24,7 @@ const schema = { type: 'object', additionalProperties: false, required: ['wholeM
         } } },
 } };
 function outputSchema(context) {
-    const properties = { route: { enum: ['chat', 'tools', 'screen', 'wordle_start', 'wordle_read', 'wordle_stop', 'devices', 'clarify'] },
+    const properties = { route: { enum: ['chat', 'tools', 'screen', 'wordle_start', 'wordle_read', 'wordle_stop', 'devices', 'fantasy_roster', 'fantasy_scoring', 'fantasy_lineup_rules', 'clarify'] },
         confidence: { type: 'number', minimum: 0, maximum: 1 }, target: schema.properties.clauses.items.properties.target,
         deviceQuery: schema.properties.clauses.items.properties.deviceQuery };
     if (context.conversation?.lastTask?.numericRequests?.length) properties.reference = schema.properties.clauses.items.properties.reference;
@@ -35,12 +35,13 @@ function decode(message, value) {
     if (!value?.route) return value; // Existing callers/fixtures retain the clause contract.
     const routes = { chat: ['chat','general','none'], clarify: ['clarify','general','none'], tools: ['request','tools','execute'],
         screen: ['request','screen','inspect'], devices: ['request','devices','read'],
+        fantasy_roster: ['request','fantasyFacts','read'], fantasy_scoring: ['request','fantasyFacts','read'], fantasy_lineup_rules: ['request','fantasyFacts','read'],
         wordle_start: ['request','wordle','start'], wordle_read: ['request','wordle','read'], wordle_stop: ['request','wordle','stop'] };
     const route = routes[value.route];
     if (!route) throw new Error('Invalid route');
     const [kind, domain, action] = route;
     return { wholeMessage: true, clauses: [{ text: message, kind, domain, action, confidence: value.confidence,
-        target: value.target, ...(value.deviceQuery ? { deviceQuery: value.deviceQuery } : {}),
+        target: value.target, ...(domain === 'fantasyFacts' ? { factView: ({ fantasy_roster: 'roster', fantasy_scoring: 'scoring', fantasy_lineup_rules: 'lineup' })[value.route] } : {}), ...(value.deviceQuery ? { deviceQuery: value.deviceQuery } : {}),
         ...(value.reference ? { reference: value.reference } : {}) }] };
 }
 function validate(message, value) {
@@ -57,7 +58,8 @@ function validate(message, value) {
         const start = message.indexOf(clause.text, cursor);
         if (start < 0 || message.slice(cursor, start).trim()) throw new Error('Interpretation omitted or changed source text');
         cursor = start + clause.text.length;
-        const allowed = { general: [], screen: ['inspect'], wordle: ['start', 'read', 'stop'], tools: ['execute'], devices: ['read'] };
+        const allowed = { general: [], screen: ['inspect'], wordle: ['start', 'read', 'stop'], tools: ['execute'], devices: ['read'], fantasyFacts: ['read'] };
+        if (clause.domain === 'fantasyFacts' && !['roster','scoring','lineup'].includes(clause.factView)) throw new Error('Invalid fantasy fact view');
         if (clause.kind === 'request' && !allowed[clause.domain].includes(clause.action)) throw new Error('Invalid task action');
         if (clause.kind === 'chat' && (clause.action !== 'none' || clause.domain !== 'general')) throw new Error('Chat cannot propose execution');
         if (clause.reference !== undefined && (!['none', 'wordCount', 'calculate', 'numeric'].includes(clause.reference)
@@ -93,6 +95,8 @@ function decide(message, value) {
 async function interpret(message, context = {}, dependencies = {}) {
     if (typeof message !== 'string' || !message.trim() || message.length > 20000) throw new Error('Invalid input message');
     const started = Date.now();
+    const factView = require('../response/fantasyFacts').explicitView(message);
+    if (factView) return { ...decide(message, { clauses: [{ text: message, kind: 'request', domain: 'fantasyFacts', action: 'read', confidence: 1, factView }] }), source: 'explicit', elapsedMs: Date.now() - started };
     const fast = (domain, action, kind = 'request') => ({ ...decide(message, { clauses: [{ text: message, kind, domain, action, confidence: 1 }] }), source: 'explicit', elapsedMs: Date.now() - started });
     if (context.activeTask === 'wordle' && require('../../../shared/visualWordleIntent').isActiveGameFollowup(message)) return fast('wordle', 'read');
     // Only direct observations use the fast path. Questions about the basis of
@@ -109,7 +113,7 @@ async function interpret(message, context = {}, dependencies = {}) {
     try {
         const complete = dependencies.complete || require('../models/providers/ollama').complete;
         const raw = await complete([
-            { role: 'system', content: require('./inputInterpretationPrompt') + '\nOUTPUT: Use the compact route field instead of separate kind/domain/action fields: chat, tools, screen, devices, wordle_start, wordle_read, wordle_stop, or clarify. Classify the whole original message; multiple ordinary tool requests use tools and mixed execution domains use clarify. Include confidence and target. Do not output clauses or answer the user.' },
+            { role: 'system', content: require('./inputInterpretationPrompt') + '\nOUTPUT: Use the compact route field instead of separate kind/domain/action fields: chat, tools, screen, devices, wordle_start, wordle_read, wordle_stop, fantasy_roster, fantasy_scoring, fantasy_lineup_rules, or clarify. Classify the whole original message; multiple ordinary tool requests use tools and mixed execution domains use clarify. Include confidence and target. Do not output clauses or answer the user.' },
             { role: 'user', content: 'Which application is visible on the second display?' },
             { role: 'assistant', content: JSON.stringify({ route: 'screen', confidence: 1, target: { relative: 'numbered', monitor: 2 } }) },
             { role: 'system', content: 'Example context: activeTask is wordle.' },

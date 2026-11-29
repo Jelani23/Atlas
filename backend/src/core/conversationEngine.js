@@ -203,6 +203,13 @@ async function handleSessionMessage(userInput, { memory, mode, sessionId, taskId
         if (screenRequestError) {
             return finishImmediateReply(screenRequestError, { memory, sessionId, taskId, requestId, requestStart });
         }
+        const factView = taskIntent?.task === 'fantasyFacts' ? taskIntent.view : require('../response/fantasyFacts').explicitView(userInput);
+        if (!screenCapture && factView) {
+            const result = await require('../integrations/fantasyKnowledge/runtime').facts(factView);
+            const composed = await require('../response/responseBuilder').compose({ result, userInput, history, requestId });
+            if (turn.superseded || sessionScope.isSessionClosed()) return { reply: '', audio: null };
+            return finishImmediateReply(composed.display, { memory, sessionId, taskId, requestId, requestStart, speech: composed.speech });
+        }
         if (taskIntent?.task === 'devices' && taskIntent.action === 'read') {
             const result = require('../response/deviceResponse').normalize(interaction?.deviceInventory, taskIntent.query);
             const composed = await require('../response/responseBuilder').compose({ result, userInput, history, requestId,
@@ -816,10 +823,12 @@ async function handleSessionMessage(userInput, { memory, mode, sessionId, taskId
     } catch (error) {
         taskManager.endRequest(taskId);
         console.error("[Atlas] handleMessage failed:", error);
-        const fallback = error.code === 'HISTORY_UNAVAILABLE'
+        const fallback = error.code === 'PROMPT_TOO_LARGE'
+            ? "That request has more context than I can handle at once. Could you narrow it to one question?"
+            : error.code === 'HISTORY_UNAVAILABLE'
             ? "I couldn't load this conversation's history, so I paused before answering or taking action. Please try again. This doesn't mean your saved history is empty."
             : "Something went wrong on my end processing that - try again?";
-        eventBus.emit(EventTypes.REQUEST_FAILED, { taskId, requestId, error: error.message, timestamp: Date.now(), duration: Date.now() - requestStart });
+        eventBus.emit(EventTypes.REQUEST_FAILED, { taskId, requestId, error: fallback, reply: fallback, timestamp: Date.now(), duration: Date.now() - requestStart });
         return { reply: fallback, audio: null };
     }
 }

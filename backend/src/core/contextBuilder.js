@@ -40,6 +40,7 @@ function compactSearchEvidence(raw, maxChars = 12000) {
 
 async function buildContext({ mode, intent, responseStyle, memoryResult, toolResult, userInput, history, policy, workingContext, preprocessed, sessionId, capabilityRuntime, agentProfile, priorCodeEvidence, interaction, responseEvidence }) {
     console.time("buildContext");
+    const fantasyKnowledge = await require('../integrations/fantasyKnowledge/runtime').context(userInput, history);
     
     // Phase: when the optional preprocessing layer already retrieved (and
     // possibly Gemini-filtered) the relevant context, reuse it instead of
@@ -398,7 +399,7 @@ Recorded feature tracking from Supabase dev_state; entries may be outdated. Thes
         ? '\n- Treat user reports as user-supplied information; missing memory does not refute them. Acknowledgment is not verification: only a completed write result can support a claim that this turn was saved.\n- Supplied tool evidence and the operating guide establish implementation within their scope. Memories and past replies cannot prove implementation. Development records describe recorded status, not current health.'
         : '';
 
-    return [
+    const sections = [
         dateLine,
         /\b(?:screens?|monitors?|displays?|wordle|capture|devices?|hosts?|clients?|cameras?|computers?|macbook|windows|mac)\b/i.test(userInput || '')
             ? require('../devices/interactionContext').buildDeviceContext(interaction) : '',
@@ -427,8 +428,15 @@ Recorded feature tracking from Supabase dev_state; entries may be outdated. Thes
             ? `TURN RULES\n- Answer the current user message directly.${toolGuidelines}${memoryGuidelines}${conversationHistoryGuideline}${evidenceRules}` : '',
         evidenceRules || memoryGuidelines || conversationHistoryGuideline || !personalityEngine.usesConciseProfile(agentProfile, { userInput, history })
             ? personalityEngine.getReplyFocus() : '',
-        require('../response/responsePolicy').policy({ userInput, interaction })
-    ].filter(Boolean).join('\n');
+        require('../response/responsePolicy').policy({ userInput, interaction }),
+        fantasyKnowledge
+    ];
+    // Preserve policy/personality first, then current verified evidence. Drop whole
+    // optional sections instead of slicing JSON or silently removing guardrails.
+    return require('../models/promptBudget').fitSections(sections, {
+        required: [0, 3, 4, 5, 21, 23], priority: [1, 24, 14, 15, 2, 16, 17, 18, 19, 6],
+        maxTokens: Math.max(512, Math.min(6000, require('../models/promptBudget').windowSize() - 1800)),
+    });
 }
 
 module.exports = { buildContext, compactSearchEvidence };

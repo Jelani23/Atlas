@@ -18,6 +18,14 @@ function assistant(scope, text) {
     value.turns = [...value.turns, { role: 'assistant', content: String(text).slice(0, 1800) }].slice(-8);
 }
 function task(scope, data) {
-    if (scope.conversationContinuity) scope.conversationContinuity.task = { ...data, at: Date.now() };
+    if (!scope.conversationContinuity) return;
+    const at = Date.now();
+    if (data.numericRequests?.length) {
+        const prior = scope.conversationContinuity.task;
+        const requests = new Map((prior?.numericRequests || []).filter(request => at - (request.at || prior.at) < TTL).map(request => [request.toolName, request]));
+        for (const request of data.numericRequests) requests.set(request.toolName, { ...request, at });
+        data = { ...data, numericRequests: [...requests.values()] };
+    }
+    scope.conversationContinuity.task = { ...data, at };
 }
 module.exports = { get, user, assistant, task };

@@ -6,7 +6,7 @@ const EventTypes = require('../../events/eventTypes');
 function buildRequestBody(messages, options = {}, stream = false) {
   const body = {
     model: options.model || process.env.OLLAMA_MODEL || 'qwen3.5:4b',
-    messages,
+    messages: require('../promptBudget').fitMessages(messages, options),
     stream,
     think: options.think ?? false,
     keep_alive: options.keepAlive || Number(process.env.OLLAMA_KEEP_ALIVE) || 1800,
@@ -16,6 +16,11 @@ function buildRequestBody(messages, options = {}, stream = false) {
       ...(options.maxTokens !== undefined ? { num_predict: options.maxTokens } : {})
     }
   };
+  if (options.maxTokens !== undefined) {
+    const budget = require('../promptBudget');
+    body.options.num_predict = Math.min(options.maxTokens, Math.max(1,
+      body.options.num_ctx - body.messages.reduce((sum, message) => sum + budget.messageCost(message), 0) - 256));
+  }
   if (options.format) body.format = options.format;
   return body;
 }

@@ -13,7 +13,8 @@ function fetchSnapshot(config, bridge) {
 }
 
 const ANALYSIS_ACTIONS = ['snapshot','league_analysis','optimize_lineup','forecast','waiver_scout','trade_scout','evaluate_trade'];
-const ACTIONS = ['overview', 'standings', 'roster', 'injuries', 'league_injuries', 'matchup', 'free_agents', 'played_games', ...ANALYSIS_ACTIONS];
+const KNOWLEDGE_ACTIONS = ['settings', 'knowledge', 'transactions', 'history', 'roster_history', 'schedule', 'daily_forecast', 'projection_history', 'sync_status', 'sync'];
+const ACTIONS = ['overview', 'standings', 'roster', 'injuries', 'league_injuries', 'matchup', 'free_agents', 'played_games', ...ANALYSIS_ACTIONS, ...KNOWLEDGE_ACTIONS];
 const root = path.resolve(__dirname, '../../..');
 const errors = {
     AUTH_REQUIRED: 'ESPN denied access. Add or refresh ESPN_S2 and ESPN_SWID in backend/.env, then restart Atlas. Keep cookie values out of chat.',
@@ -35,7 +36,7 @@ function configuration(env = process.env) {
         python: env.ESPN_PYTHON || (fs.existsSync(local) ? local : 'python') };
 }
 
-function runBridge(config, action) {
+function runBridge(config, action, acquisition = {}) {
     return new Promise((resolve, reject) => {
         const child = execFile(config.python, [path.join(root, 'backend/integrations/espn/bridge.py')], {
             timeout: ['overview','played_games'].includes(action) ? 100000 : 45000, maxBuffer: 2 * 1024 * 1024, windowsHide: true,
@@ -48,7 +49,7 @@ function runBridge(config, action) {
             catch { reject(new Error('The ESPN bridge returned an invalid response. No current data was retrieved.')); }
         });
         child.stdin.on('error', () => {});
-        child.stdin.end(JSON.stringify({ leagueId: config.leagueId, season: config.season, teamId: config.teamId, action }));
+        child.stdin.end(JSON.stringify({ leagueId: config.leagueId, season: config.season, teamId: config.teamId, action, ...(acquisition.categories ? { categories: acquisition.categories } : {}) }));
     });
 }
 
@@ -57,20 +58,25 @@ const { format } = require('./espnFantasyPresenter');
 async function query(action = 'overview', { env = process.env, bridge = runBridge, parameters = {} } = {}) {
     if (!ACTIONS.includes(action)) return `ESPN fantasy supports: ${ACTIONS.join(', ')}. This integration only reads league data.`;
     try {
+        if (KNOWLEDGE_ACTIONS.includes(action)) return await require('./fantasyKnowledge/runtime').query(action, parameters);
         const config = configuration(env);
         const data = ANALYSIS_ACTIONS.includes(action) ? await fetchSnapshot(config,bridge) : await bridge(config,action);
-        if (data.error) return errors[data.error] || errors.ESPN_FETCH_FAILED;
+        if (data.error) {
+            const stored = bridge === runBridge ? await require('./fantasyKnowledge/runtime').fallback(action) : null;
+            return stored || errors[data.error] || errors.ESPN_FETCH_FAILED;
+        }
         if (ANALYSIS_ACTIONS.includes(action)) return require('./espnAnalysisPresenter').analyze(data,action,parameters);
         return format(data, action);
-    } catch (error) { return error.message; }
+    } catch (error) {
+        const stored = bridge === runBridge ? await require('./fantasyKnowledge/runtime').fallback(action) : null;
+        return stored || error.message;
+    }
 }
 
 function execute(action = 'overview', parameters = '{}') {
     try {
         const values = JSON.parse(parameters);
-        if (!values || Array.isArray(values) || typeof values !== 'object' || Object.keys(values).some(k=>!['window','give','receive'].includes(k))) throw new Error('Invalid analysis parameters.');
-        if (values.window && !['current','next'].includes(values.window)) throw new Error('Choose current or next matchup period.');
-        for (const key of ['give','receive']) if (values[key] && (!Array.isArray(values[key]) || values[key].length>3 || values[key].some(v=>typeof v!=='string'||!v.trim()||v.length>100))) throw new Error('Use one to three player names on each side.');
+        require('./fantasyKnowledge/queryParameters').validate(action, values);
         return query(action,{parameters:values});
     } catch (error) { return Promise.resolve(error.message); }
 }

@@ -18,7 +18,9 @@ function renderNumeric(choices, facts) {
 }
 async function compose({ result, personality = '', userInput = '', history = [], requestId, isCancelled = () => false }, dependencies = {}) {
     const started = Date.now();
-    const output = (display, speech = display, source = 'fallback') => ({ display, speech, status: result.status,
+    const output = (display, speech = display, source = 'fallback') => ({
+        display: ['espnFantasy', 'fantasyFacts'].includes(result.task) ? require('./friendlyTime').prose(display) : display,
+        speech: ['espnFantasy', 'fantasyFacts'].includes(result.task) ? require('./friendlyTime').prose(speech) : speech, status: result.status,
         composition: { source, elapsedMs: Date.now() - started } });
     const fallback = () => {
         const details = [...result.warnings, ...result.errors].map(item => typeof item === 'string' ? item : item?.message).filter(Boolean);
@@ -29,6 +31,7 @@ async function compose({ result, personality = '', userInput = '', history = [],
     const failure = require('./directResponse').failureAnswer(result, userInput);
     if (failure && !result.warnings.length) return output(failure, failure, 'grounded-error');
     if (result.status !== 'success' || result.warnings.length || result.errors.length) return fallback();
+    if (result.task === 'fantasyFacts') return output(result.fallback.display, result.fallback.speech, 'verified-fantasy-facts');
     if (result.task === 'devices') {
         const display = require('./deviceResponse').render(result.data.inventory, result.data.query);
         return output(display, display, 'grounded-devices');

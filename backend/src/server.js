@@ -99,6 +99,7 @@ wss.on('connection', (ws) => {
             else if (method === 'deleteConversation') result = await atlas.deleteConversation(...args);
             else if (method === 'renameConversation') result = await atlas.renameConversation(...args);
             else if (method === 'shutdown') {
+                await require('./integrations/fantasyKnowledge/runtime').stop();
                 await atlas.shutdown();
                 result = { ok: true };
             }
@@ -133,6 +134,7 @@ server.listen(PORT, async () => {
         ]);
         
         isReady = true;
+        require('./integrations/fantasyKnowledge/runtime').start();
         console.log('[Atlas Backend] Atlas is fully initialized and ready.');
     } catch (e) {
         console.error('[Atlas Backend] Initialization failed:', e);
@@ -142,6 +144,7 @@ server.listen(PORT, async () => {
 
 async function gracefulShutdown(signal) {
     console.log(`[Atlas Backend] Shutting down (${signal})...`);
+    await require('./integrations/fantasyKnowledge/runtime').stop();
     await atlas.shutdown();
     
     // Phase 10.4: Kill Kokoro if auto-started

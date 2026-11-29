@@ -22,12 +22,14 @@ async function prepare(text, { sessionId, interaction, screens }, dependencies =
             : parsed.source === 'unavailable' ? 'My local input interpreter could not finish. No tools ran; please try again.'
             : 'I’m not sure whether you want me to do something or discuss it. Could you clarify the request?' };
     if (parsed.disposition === 'chat') return { task: 'input', action: 'chat', interpretation: metadata };
+    if (parsed.disposition === 'fantasyFacts') return { task: 'fantasyFacts', action: 'read', view: parsed.requests[0].factView, interpretation: metadata };
     // Only repeat pure numerical operations from exact saved arguments. Never
     // replay file writes, transactions, or other actions from conversational hints.
     const reference = parsed.requests?.[0]?.reference;
     if (parsed.disposition === 'tools' && reference && reference !== 'none' && continuity?.task?.numericRequests?.length) {
         const numeric = continuity?.task?.numericRequests || [];
-        const selected = numeric.filter(request => reference === 'numeric' || request.toolName === reference);
+        const selected = numeric.filter(request => (!request.at || Date.now() - request.at < 600000)
+            && (reference === 'numeric' || request.toolName === reference));
         if (selected.length) return { task: 'input', action: 'legacy',
             requestText: selected.map(request => request.toolName === 'calculate' ? `Calculate ${request.args[0]}`
                 : `Count the words in ${JSON.stringify(request.args[0])}`).join('; '), interpretation: metadata };

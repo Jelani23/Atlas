@@ -37,7 +37,7 @@ async function interpret(message, history, { completion = complete, requestId } 
     ], { format: { type: 'object', properties: {
         meaning: { type: 'string' },
         actions: { type: 'array', items: { type: 'string', enum: [...ACTIONS,'other','clarify','unsupported'] }, minItems:1, maxItems: ACTIONS.length },
-        parameters: {type:'object',properties:{windowEvidence:{type:'string'},window:{type:'string',enum:['current','next','default']},give:{type:'array',items:{type:'string'},maxItems:3},receive:{type:'array',items:{type:'string'},maxItems:3}},required:['windowEvidence','window','give','receive'],additionalProperties:false}
+        parameters: {type:'object',properties:{windowEvidence:{type:'string'},window:{type:'string',enum:['current','next','default']},team:{type:'string'},day:{type:'string'},players:{type:'array',items:{type:'string'},maxItems:4},give:{type:'array',items:{type:'string'},maxItems:3},receive:{type:'array',items:{type:'string'},maxItems:3}},required:['windowEvidence','window','give','receive','team','day','players'],additionalProperties:false}
     }, required: ['meaning', 'actions','parameters'], additionalProperties: false }, maxTokens: 350, requestId: requestId ? `${requestId}:fantasy-intent` : undefined });
     const parsed=extractJSON(raw);
     if (!parsed) return parsed;
@@ -48,10 +48,15 @@ async function interpret(message, history, { completion = complete, requestId } 
     // A period override needs a time reference in this request. Historical
     // dates alone must not override the new operation's default period.
     const evidence=parameters.windowEvidence;
-    if (typeof evidence!=='string' || !evidence.trim() || !message.toLowerCase().includes(evidence.toLowerCase())) delete parameters.window;
+    if (typeof evidence!=='string' || !evidence.trim() || !message.toLowerCase().includes(evidence.toLowerCase())) {
+        if (parameters.day) throw new Error('Ungrounded day reference');
+        delete parameters.window;
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(parameters.day || '') && !message.includes(parameters.day)) throw new Error('Date was not supplied by the user');
     delete parameters.windowEvidence;
     if(parameters.window==='default') delete parameters.window;
-    for(const key of ['give','receive']) if(Array.isArray(parameters[key])&&!parameters[key].length) delete parameters[key];
+    for(const key of ['give','receive','players']) if(Array.isArray(parameters[key])&&!parameters[key].length) delete parameters[key];
+    for (const key of ['team','day']) if (parameters[key] === '') delete parameters[key];
     return {kind:'read',actions:parsed.actions,parameters};
 }
 async function resolve(message, history = [], options = {}) {
@@ -77,21 +82,25 @@ async function resolve(message, history = [], options = {}) {
     if (result.kind === 'other') return null;
     const parameters=result.parameters;
     if (parameters) {
-        if (typeof parameters!=='object' || Array.isArray(parameters) || Object.keys(parameters).some(k=>!['window','give','receive'].includes(k))
-            || (parameters.window && !['current','next'].includes(parameters.window))) return {kind:'clarify',actions:[],reply:'Which matchup period and players should I compare?'};
+        try { for (const action of result.actions) require('./fantasyKnowledge/queryParameters').validate(action, parameters); }
+        catch (error) { return {kind:'clarify',actions:[],reply:error.message}; }
         const userText=[message,...recentContext(history).filter(t=>t.role==='user').map(t=>t.content)].join(' ').toLowerCase();
         for (const key of ['give','receive']) if (parameters[key] && (!Array.isArray(parameters[key]) || parameters[key].length>3
             || parameters[key].some(name=>typeof name!=='string' || !name.trim() || !userText.includes(name.toLowerCase()))))
             return {kind:'clarify',actions:[],reply:'Please name the players you would give and receive so I can compare the trade.'};
     }
-    const anchored = /\b(?:fantasy|espn|basketball|nba)\b/i.test(message)
+    const referenceText = [message, ...recentContext(history).map(turn => turn.content)].join(' ').toLowerCase();
+    if (parameters?.players?.some(name => !referenceText.includes(name.toLowerCase()))
+        || (parameters?.team && !['mine','opponent','league'].includes(parameters.team) && !referenceText.includes(parameters.team.toLowerCase())))
+        return { kind: 'clarify', actions: [], reply: 'Which player or fantasy team did you mean? I could not ground that name in our conversation.' };
+    const anchored = /\b(?:fantasy|espn|basketball|nba|league|roster|matchup)\b/i.test(message)
         || recentContext(history).some(turn => /\b(?:fantasy|espn|basketball|nba)\b/i.test(turn.content));
     if (result.kind === 'read' && !anchored) result = { kind: 'clarify', actions: [] };
     if (result.actions.includes('forecast') && parameters?.window==='next') result={kind:'unsupported',actions:[]};
     if (result.actions.includes('forecast') && /\b(?:tomorrow|today|tonight|daily|single.day)\b/i.test(message))
-        return { kind: 'unsupported', actions: [], reply: 'My current forecast covers the whole matchup, not an individual day. I can give you that weekly scenario, but it would not answer your daily projection request.' };
+        return { kind: 'unsupported', actions: [], reply: 'That was routed as a weekly forecast, but you asked about a day. I need the daily forecast view with the intended date to answer accurately.' };
     if (result.kind === 'clarify') return { ...result, reply: 'Do you mean your fantasy basketball team or the whole fantasy league, and which information would you like me to check?' };
-    if (result.kind === 'unsupported') return { ...result, reply: 'I can read league data and calculate weekly lineup, matchup, waiver and trade scenarios. I cannot submit roster changes or trades, monitor in the background, or provide that other view through this integration.' };
+    if (result.kind === 'unsupported') return { ...result, reply: 'I can read league data and calculate weekly lineup, matchup, waiver and trade scenarios. Automatic knowledge updates are supported, but I cannot submit roster changes or trades or provide that other view through this integration.' };
     const actions = [...new Set(result.actions)].filter(action => !result.actions.includes('overview')
         || !['roster', 'standings', 'matchup', 'played_games'].includes(action));
     return { kind: 'read', actions, ...(parameters && Object.keys(parameters).length ? {parameters} : {}) };

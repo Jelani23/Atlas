@@ -126,7 +126,7 @@ def collect(request, league_factory):
     }
     if action == "snapshot":
         from snapshot import collect_snapshot
-        return collect_snapshot(league, result, player_row)
+        return collect_snapshot(league, result, player_row, request.get("categories"))
     if action in ("overview", "standings"):
         # Preserve ESPN's seed; final_standing can be None in ongoing seasons.
         result["standings"] = [team_row(t) for t in sorted(league.teams, key=lambda t: getattr(t, "standing", 0) or 999)]
@@ -178,7 +178,15 @@ def main():
         request = json.load(sys.stdin)
         # Upstream diagnostics must never leak cookies or raw responses to chat.
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            result = enrich_injuries(collect(request, League))
+            result = collect(request, League)
+            if not result.get("snapshotVersion") or "injuries" in request.get("categories", ["injuries"]):
+                result = enrich_injuries(result)
+                if result.get("snapshotVersion"):
+                    result["acquisition"]["injuries"] = {"status": "failure" if result.get("injuryDetailsNotice") else "success",
+                        "checkedAt": datetime.datetime.now(datetime.timezone.utc).isoformat()}
+            elif result.get("snapshotVersion"):
+                result["acquisition"]["injuries"] = {"status": "skipped"}
+                result["injuryDetailsNotice"] = "Public injury enrichment was not refreshed this cycle; fantasy status flags were refreshed."
             if result.get("snapshotVersion"):
                 result["fetchedAt"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
         print(json.dumps(result, allow_nan=False))

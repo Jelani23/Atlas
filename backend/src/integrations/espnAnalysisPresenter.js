@@ -53,6 +53,10 @@ function analyze(snapshot,action,parameters={}) {
     const target = parameters.window || (['waiver_scout','trade_scout','evaluate_trade'].includes(action)?'next':'current');
     const window=math.windowFor(snapshot,target), own=math.teamFor(snapshot);
     const lines=lineage(snapshot,window);
+    if (snapshot.acquisition?.freeAgents && ['waiver_scout','snapshot'].includes(action)) {
+        const state = snapshot.acquisition.freeAgents;
+        lines.push(`Available-player coverage: ${snapshot.freeAgents.length} acquired; ${state.complete && !state.reused ? 'end of returned pages reached' : 'bounded, partial, or retained data'}. Last successful collection: ${require('../response/friendlyTime').format(state.checkedAt)}. Availability can change before a move.`);
+    }
     if (action==='snapshot' || action==='league_analysis') {
         const results=math.leagueAnalysis(snapshot,target);
         lines.push(`Unified snapshot contains ${snapshot.teams.length} teams, ${snapshot.teams.reduce((s,t)=>s+t.roster.length,0)} rostered players, ${snapshot.freeAgents.length} free-agent candidates, current matchups, standings, schedules, lock settings and injury details.`);
@@ -77,7 +81,7 @@ function analyze(snapshot,action,parameters={}) {
         lines.push(coverage(r.own),coverage(r.rival));
     } else if (action==='waiver_scout') {
         const r=math.waivers(snapshot,target);
-        lines.push(transactionNote(snapshot),`Baseline: ${range(r.before)}. Checked ${r.examined} available candidates, not the entire player pool.`);
+        lines.push(transactionNote(snapshot),`Baseline: ${range(r.before)}. Optimized ${r.examined} candidates shortlisted by scheduled projected production from ${r.poolSize} acquired available players; this is not an exhaustive optimization of the entire pool.`);
         if (!r.options.length) lines.push('No valid one-for-one add/drop comparisons were available.');
         for (const o of r.options) lines.push(`Add ${o.add}, drop ${o.drop}: ${n(o.gain)} conservative point change; ${n(o.upsideGain)} upside point change in the best legal starting-slot assignment. Healthy non-IR reserves after: ${o.after.depth.healthy}; unused conservative bench production: ${n(o.after.depth.low)} points. ${coverage(o.after)}`);
     } else if (action==='evaluate_trade') {

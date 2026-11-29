@@ -9,8 +9,9 @@ function memo(snapshot) {
     return cache.get(snapshot);
 }
 const injured = p => p.injured || (p.injuryStatus && !['ACTIVE','NORMAL','HEALTHY'].includes(p.injuryStatus));
+const dayFormatter = new Intl.DateTimeFormat('en-US', { timeZone:'America/New_York', year:'numeric', month:'2-digit', day:'2-digit' });
 function day(timestamp) {
-    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone:'America/New_York', year:'numeric', month:'2-digit', day:'2-digit' })
+    const parts = Object.fromEntries(dayFormatter
         .formatToParts(new Date(timestamp)).map(p => [p.type,p.value]));
     return `${parts.year}-${parts.month}-${parts.day}`;
 }
@@ -49,7 +50,7 @@ function rate(p) {
     return { value:null, source:'missing' };
 }
 function projection(p, snapshot, window) {
-    const key = `${window.period}:${p.playerId}`;
+    const key = `${window.period}:${window.start}:${window.end}:${p.playerId}`;
     if (memo(snapshot).projections.has(key)) return memo(snapshot).projections.get(key);
     const now = Date.parse(snapshot.fetchedAt);
     const games = snapshot.games.filter(g => (g.home === p.proTeamId || g.away === p.proTeamId) && window.dates.has(day(g.startAt)));
@@ -198,7 +199,13 @@ function trade(snapshot,giveIds,receiveIds,target='next') {
 function waivers(snapshot,target='next') {
     const team=teamFor(snapshot), before=optimize(snapshot,team,target,{hypothetical:true});
     const candidates=[];
-    for (const add of snapshot.freeAgents) for (const drop of team.roster) {
+    // Broad acquisition is separate from expensive lineup optimization.
+    const window = windowFor(snapshot, target);
+    const shortlist = [...snapshot.freeAgents].sort((a,b) => {
+        const pa = projection(a,snapshot,window), pb = projection(b,snapshot,window);
+        return pb.low-pa.low || pb.high-pa.high || a.playerId-b.playerId;
+    }).slice(0,80);
+    for (const add of shortlist) for (const drop of team.roster) {
         if (drop.droppable===false || drop.lineupSlot==='IR') continue;
         const roster=[...team.roster.filter(p=>p.playerId!==drop.playerId),{...add,lineupSlot:'BE',lineupLocked:false}];
         if (!validRoster(snapshot,roster)) continue;
@@ -206,7 +213,7 @@ function waivers(snapshot,target='next') {
         candidates.push({ add:add.name, drop:drop.name, addId:add.playerId, dropId:drop.playerId,
             gain:round(after.low-before.low), upsideGain:round(after.high-before.high), after });
     }
-    return { before, target, examined:snapshot.freeAgents.length,
+    return { before, target, examined:shortlist.length, poolSize:snapshot.freeAgents.length,
         options:candidates.sort((a,b)=>b.gain-a.gain || b.after.depth.low-a.after.depth.low || b.upsideGain-a.upsideGain).slice(0,5) };
 }
 function scoutTrades(snapshot,target='next') {

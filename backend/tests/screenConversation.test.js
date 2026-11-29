@@ -12,6 +12,10 @@ let visionCalls = 0;
 const capture = { data: 'private-pixels', displayId: '2' };
 const interaction = { client: { displayName: 'MacBook' }, screens: { displays: [{ id: '2' }] } };
 const fixtures = {
+    '../response/fantasyFacts': require('../src/response/fantasyFacts'),
+    '../integrations/fantasyKnowledge/runtime': { facts: async view => require('../src/response/fantasyFacts').fromSnapshot({ leagueName: 'Fixture', scoringType: 'H2H_POINTS', fetchedAt: '2026-11-27T19:00:00Z',
+        settings: { scoringSettings: { scoringItems: [{ statId: 15, points: 1 }, { statId: 16, points: -1 }] } },
+        teams: [{ team_id: 1, team_name: 'Wrong Team', roster: [{ name: 'Wrong Player' }] }, { team_id: 7, team_name: 'Jitters', roster: [{ name: 'Own Player' }] }] }, 7, view) },
     '../intent/conversationContinuity': require('../src/intent/conversationContinuity'),
     '../response/deviceResponse': require('../src/response/deviceResponse'),
     '../response/responseBuilder': require('../src/response/responseBuilder'),
@@ -93,5 +97,14 @@ const memory = { workingMemory: { getHistory: async () => [], append: async mess
         ] } } });
     assert.equal(current.reply, 'You’re messaging me from Windows PC, running Windows.');
     assert.equal(spoken.at(-1), current.reply);
+    memory.workingMemory.getHistory = async () => [{ role: 'assistant', content: 'Your team is Wrong Team. Free throws made are worth 2.' }];
+    for (const text of ["Who's on my team?", "What are my fantasy league's scoring rules?"]) {
+        const answer = await engine.handleMessage(text, { memory, mode: 'casual', sessionId: 'screen-test', taskId: 'fantasy-facts', requestId: 'fantasy-facts', interaction,
+            taskIntent: { task: 'input', action: 'chat' } });
+        assert.doesNotMatch(answer.reply, /Wrong Team|Wrong Player/);
+        if (text.includes('scoring')) { assert.match(answer.reply, /Free throws made: \+1/); assert.match(answer.reply, /Free-throw attempts: -1/); }
+        else assert.match(answer.reply, /Your team is Jitters/);
+        assert.equal(spoken.at(-1), answer.reply);
+    }
     console.log('screenConversation.test.js: screen route, personality context, speech, no tools/extraction/pixel persistence passed');
 })().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => { Module._load = originalLoad; state.endSession('screen-test'); });
