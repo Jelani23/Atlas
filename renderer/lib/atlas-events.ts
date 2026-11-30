@@ -4,6 +4,7 @@
 
 export type AtlasEventType =
   | "user.message"
+  | "atlas.chat_message"
   | "atlas.thinking"
   | "atlas.tool_started"
   | "atlas.tool_progress"
@@ -23,7 +24,7 @@ export interface AtlasEvent {
 
 export interface AtlasBridge {
   listDevices: () => Promise<DeviceInventory>
-  sendMessage: (text: string, options?: { transcriptionId?: string; screenDisplayId?: string }) => Promise<{ ok: boolean; reply?: string; error?: string }>
+  sendMessage: (text: string, options?: { transcriptionId?: string; screenDisplayId?: string; clientMessageId?: string }) => Promise<{ ok: boolean; reply?: string; error?: string; chatSynced?: boolean }>
   listScreens: () => Promise<ScreenInventory>
   getClientDevice: () => Promise<{ connectionId: string; inputSource: string; client: null | {
     schemaVersion: number; deviceId: string; displayName: string; os: string;

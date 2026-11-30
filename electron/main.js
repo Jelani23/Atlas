@@ -219,6 +219,7 @@ ipcMain.handle('atlas:sendMessage', async (_event, text, options = {}) => {
     if (generation !== inputGeneration) return { ok: true, reply: '' };
     const result = await callAtlas('sendMessage', [text, {
         transcriptionId: options.transcriptionId,
+        clientMessageId: options.clientMessageId,
         taskReceipt: prepared.taskReceipt,
         screens,
         requestedMonitorUnavailable,

@@ -18,6 +18,7 @@ let isReady = false;
 
 const FORWARDED_EVENTS = [
     'user.message',
+    'atlas.chat_message',
     'atlas.request_started',
     'atlas.thinking',
     'atlas.tool_started',

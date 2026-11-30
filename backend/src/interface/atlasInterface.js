@@ -43,10 +43,10 @@ class AtlasInterface extends EventEmitter {
     }
 
     _wireEventBusToUI() {
-        eventBus.on(EventTypes.REQUEST_STARTED, ({ requestId, text, interaction }) => {
+        eventBus.on(EventTypes.REQUEST_STARTED, ({ requestId, sessionId, text, interaction }) => {
             this.activeRequestId = requestId;
             this.emit('user.message', { text, requestId, interaction });
-            this.emit('atlas.request_started', { requestId, interaction });
+            this.emit('atlas.request_started', { requestId, sessionId, interaction });
         });
         
         eventBus.on(EventTypes.TASK_PROGRESS, ({ stage }) => {
@@ -350,11 +350,14 @@ class AtlasInterface extends EventEmitter {
         const taskId = `TASK-${String(this.taskCounter++).padStart(4, '0')}`;
         const requestId = `REQ-${String(this.taskCounter++).padStart(4, '0')}`;
 
+        const sessionId = this.sessionId;
+        const messageId = attachments.clientMessageId || require('node:crypto').randomUUID();
+        this.emit('atlas.chat_message', { id: messageId, role: 'user', text: trimmed, sessionId: String(sessionId), requestId });
         try {
             const resultObj = await conversationEngine.handleMessage(trimmed, {
                 memory,
                 mode: this.mode,
-                sessionId: this.sessionId,
+                sessionId,
                 taskId,
                 requestId,
                 interaction,
@@ -362,7 +365,8 @@ class AtlasInterface extends EventEmitter {
                 screenRequestError: attachments.screenRequestError,
                 taskIntent: attachments.taskIntent
             });
-            return resultObj; 
+            this.emit('atlas.chat_message', { id: `${messageId}:assistant`, role: 'atlas', text: resultObj.reply || '', sessionId: String(sessionId), requestId });
+            return { ...resultObj, chatSynced: true };
         } catch (err) {
             this.emit('atlas.error', { message: err.message });
             throw err;

@@ -172,7 +172,7 @@ async function handleSessionMessage(userInput, { memory, mode, sessionId, taskId
         ttsQueue.stop();
 
         taskManager.startRequest(taskId, requestId);
-        eventBus.emit(EventTypes.REQUEST_STARTED, { taskId, requestId, text: userInput, interaction, timestamp: requestStart });
+        eventBus.emit(EventTypes.REQUEST_STARTED, { taskId, requestId, sessionId, text: userInput, interaction, timestamp: requestStart });
         
         // 1. Intent Route
         eventBus.emit(EventTypes.STAGE_STARTED, { taskId, requestId, stage: 'intent', timestamp: Date.now() });

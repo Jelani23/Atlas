@@ -15,9 +15,10 @@ function stub(name, exports) {
 }
 class AtlasFixture extends EventEmitter {
     async initialize() {}
-    async sendMessage(text, interaction) {
+    async sendMessage(text, interaction, attachments) {
         await new Promise(resolve => setImmediate(resolve));
         assert.equal(getInteraction(), interaction);
+        if (text === 'sync test') this.emit('atlas.chat_message', { id: attachments.clientMessageId, role: 'user', text, sessionId: 'shared' });
         return { reply: interaction.client?.displayName || 'unknown', interaction };
     }
     async transcribeAudio() { return { ok: true, text: 'device?' }; }
@@ -40,7 +41,10 @@ async function connect() {
 }
 async function rpc(ws, method, args = []) {
     const id = ++nextId;
-    const reply = once(ws, 'message');
+    const reply = new Promise(resolve => {
+        const handler = data => { if (JSON.parse(data).id === id) { ws.off('message', handler); resolve([data]); } };
+        ws.on('message', handler);
+    });
     ws.send(JSON.stringify({ id, method, args }));
     const message = JSON.parse((await reply)[0]);
     assert.equal(message.id, id);
@@ -69,6 +73,13 @@ async function main() {
         const replies = await Promise.all([rpc(pc, 'sendMessage', ['device?']), rpc(mac, 'sendMessage', ['device?'])]);
         assert.deepEqual(replies.map(r => r.reply), ['Windows PC', 'MacBook']);
         assert.equal(replies[0].interaction.connectionId, pcDevice.connectionId);
+        const sharedMessageId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+        const remoteMessage = once(mac, 'message');
+        await rpc(pc, 'sendMessage', ['sync test', { clientMessageId: sharedMessageId }]);
+        const sharedEvent = JSON.parse((await remoteMessage)[0]);
+        assert.equal(sharedEvent.type, 'atlas.chat_message');
+        assert.equal(sharedEvent.payload.id, sharedMessageId);
+        assert.equal(sharedEvent.payload.text, 'sync test');
         const voice = await rpc(mac, 'transcribeAudio', ['audio']);
         await assert.rejects(rpc(pc, 'sendMessage', [voice.text, voice]), /transcript/);
         const answer = await rpc(mac, 'sendMessage', [voice.text, voice]);

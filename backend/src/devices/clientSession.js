@@ -82,7 +82,7 @@ function createClientSession(registry, transport, { now = Date.now } = {}) {
                     const scope = state.runInSession(atlas.sessionId, () => state.getSessionScope());
                     scope.inputRecent = [...(scope.inputRecent || []), { connectionId, text: String(args[0]).slice(0, 500) }].slice(-8);
                 }
-                return runWithInteraction(interaction, async () => ({ ok: true, ...await atlas.sendMessage(args[0], interaction, { screenCapture, screenRequestError, taskIntent }) }));
+                return runWithInteraction(interaction, async () => ({ ok: true, ...await atlas.sendMessage(args[0], interaction, { screenCapture, screenRequestError, taskIntent, clientMessageId: typeof args[1]?.clientMessageId === 'string' && /^[a-f0-9-]{36}$/i.test(args[1].clientMessageId) ? args[1].clientMessageId : undefined }) }));
             }
             if (method === 'transcribeAudio') {
                 const interaction = registry.snapshot(connectionId, 'voice');

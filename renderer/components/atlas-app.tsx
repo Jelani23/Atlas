@@ -21,6 +21,7 @@ if (typeof window !== "undefined") {
   ;(window as unknown as { aliceEmotionState?: typeof emotionState }).aliceEmotionState = emotionState
 }
 import type { Message } from "@/lib/types"
+import { mergeChatMessage } from "../../shared/chatSync"
 
 const DRAG: CSSProperties = { WebkitAppRegion: "drag" } as CSSProperties
 const NO_DRAG: CSSProperties = { WebkitAppRegion: "no-drag" } as CSSProperties
@@ -99,6 +100,39 @@ export function AtlasApp() {
   const activeRequestIdRef = useRef<string | null>(null) // Phase 11.6: Track active request
   const isGeneratingRef = useRef(false) // Phase 11.7: Track if backend is still generating response
 
+  const sessionIdRef = useRef<string | null>(null)
+  const messageRevision = useRef(0)
+  const restoreGeneration = useRef(0)
+  const restorePending = useRef(false)
+  const refreshConversation = useCallback(async (target?: string) => {
+    const bridge = window.atlasBridge
+    if (!bridge) return
+    const generation = ++restoreGeneration.current
+    try {
+      const current = target || (await bridge.getState()).sessionId
+      if (!current || generation !== restoreGeneration.current) return
+      if (sessionIdRef.current !== current) {
+        sessionIdRef.current = current
+        latestFlowRef.current++
+        setSessionId(current)
+        setMessages([])
+        activeRequestIdRef.current = null
+        isGeneratingRef.current = false
+        stopAudioPlayback()
+        setTyping(false)
+      }
+      const revision = messageRevision.current
+      const history = await bridge.getConversation(current)
+      if (generation !== restoreGeneration.current || current !== sessionIdRef.current) return
+      if (revision !== messageRevision.current || isGeneratingRef.current) {
+        restorePending.current = true
+        return
+      }
+      restorePending.current = false
+      setMessages(history.map((m, i) => ({ id: `restored-${current}-${i}`, role: m.role === 'assistant' ? 'atlas' : 'user', text: m.content })))
+    } catch { restorePending.current = true }
+  }, [])
+
   useEffect(() => {
     const bridge = window.atlasBridge
     if (!bridge) {
@@ -114,15 +148,41 @@ export function AtlasApp() {
       if (event.type === 'atlas.status' && event.payload.phase === 'client_connection') {
         setConnected(event.payload.status === 'ready')
         if (event.payload.status !== 'ready') setClientLabel(null)
+        else void refreshConversation()
       }
       if (event.type === 'atlas.status' && event.payload.phase === 'client_registered') {
         const device = event.payload.device as { client?: { displayName?: string } }
         setClientLabel(device.client?.displayName || null)
       }
+      if (event.type === 'atlas.status' && ['new_conversation', 'conversation_resumed'].includes(String(event.payload.phase))) {
+        void refreshConversation(String(event.payload.sessionId))
+      }
+      if (event.type === 'atlas.chat_message') {
+        const incomingSession = String(event.payload.sessionId)
+        if (sessionIdRef.current && sessionIdRef.current !== incomingSession) return
+        sessionIdRef.current = incomingSession
+        setSessionId(incomingSession)
+        messageRevision.current++
+        setMessages(prev => mergeChatMessage(prev, event.payload))
+        if (event.payload.role === 'user') {
+          clearTimeout(settleTimer.current)
+          setSteps([])
+          stopAudioPlayback()
+          setTyping(true)
+          setState('thinking')
+        } else if (event.payload.requestId === activeRequestIdRef.current) {
+          setTyping(false)
+          isGeneratingRef.current = false
+          settleTimer.current = setTimeout(() => setState("idle"), 3000)
+          if (restorePending.current) void refreshConversation(incomingSession)
+        }
+        return
+      }
       console.log("[Frontend] Received event:", event.type, event.payload);
       
       // Phase 11.6 & 11.7: Track request lifecycle
       if ((event.type as string) === "atlas.request_started") {
+        if (event.payload.sessionId != null && String(event.payload.sessionId) !== sessionIdRef.current) return
         activeRequestIdRef.current = typeof event.payload?.requestId === "string" ? event.payload.requestId : null;
         isGeneratingRef.current = true; // Backend is now actively generating the response
       } else if (event.type === "atlas.status" && event.payload?.phase === "reply_ready") {
@@ -146,12 +206,12 @@ export function AtlasApp() {
         setState("speaking") // Text is streaming, assume speaking unless no audio follows
         setMessages((prev) => {
           const last = prev[prev.length - 1]
-          if (last && last.role === "atlas" && last.streaming) {
+          if (last && last.role === "atlas" && last.streaming && last.requestId === reqId) {
             return [...prev.slice(0, -1), { ...last, text: last.text + token }]
           }
           return [
             ...prev,
-            { id: crypto.randomUUID(), role: "atlas", text: token, streaming: true },
+            { id: `stream-${reqId}`, role: "atlas", text: token, streaming: true, requestId: reqId || undefined },
           ]
         })
       }
@@ -199,39 +259,12 @@ export function AtlasApp() {
     return unsubscribe
   }, [])
 
-  // Restore session
+  // Restore persisted history on initial mount; reconnect events repeat this.
   useEffect(() => {
-    const bridge = window.atlasBridge
-    if (!bridge) return
-
-    let cancelled = false
-    ;(async () => {
-      try {
-        const device = await bridge.getClientDevice()
-        if (!cancelled) setClientLabel(device.client?.displayName || null)
-        const current = await bridge.getState()
-        if (cancelled || !current.sessionId) return
-        setSessionId(current.sessionId)
-
-        const history = await bridge.getConversation(current.sessionId)
-        if (cancelled || history.length === 0) return
-
-        setMessages(
-          history.map((m, i) => ({
-            id: `restored-${current.sessionId}-${i}`,
-            role: m.role === "assistant" ? "atlas" : "user",
-            text: m.content,
-          })),
-        )
-      } catch {
-        // Backend not reachable yet
-      }
-    })()
-
-    return () => {
-      cancelled = true
-    }
-  }, [])
+    void refreshConversation()
+    void window.atlasBridge?.getClientDevice().then(device => setClientLabel(device.client?.displayName || null)).catch(() => {})
+    return () => { restoreGeneration.current++ }
+  }, [refreshConversation])
 
   useEffect(() => () => {
     clearTimeout(settleTimer.current)
@@ -348,7 +381,9 @@ export function AtlasApp() {
     stopAudioPlayback()
 
     setListening(false)
-    setMessages((prev) => [...prev, { id: crypto.randomUUID(), role: "user", text: userText }])
+    const clientMessageId = crypto.randomUUID()
+    messageRevision.current++
+    setMessages((prev) => [...prev, { id: clientMessageId, role: "user", text: userText }])
     setSteps([])
     // If we were transcribing, transition to thinking. If we were idle, start thinking.
     setState("thinking")
@@ -370,11 +405,12 @@ export function AtlasApp() {
       return
     }
 
-    const result: { ok: boolean; reply?: string; error?: string } = await bridge.sendMessage(userText, options)
+    const result: { ok: boolean; reply?: string; error?: string; chatSynced?: boolean } = await bridge.sendMessage(userText, { ...options, clientMessageId })
       .catch((error: Error) => ({ ok: false, error: error.message }))
     // An interrupted request must not append a reply or reset the newer turn's UI.
     if (flowId !== latestFlowRef.current) return
     setTyping(false)
+    if (result.chatSynced) return
     if (result.ok && !result.reply?.trim()) {
       setState("idle")
       return
@@ -594,6 +630,8 @@ export function AtlasApp() {
   const resetLiveSession = useCallback((newSessionId: string, history: Message[] = []) => {
     clearTimeout(settleTimer.current)
     stopAudioPlayback()
+    sessionIdRef.current = newSessionId
+    restoreGeneration.current++
     setSessionId(newSessionId)
     setMessages(history)
     setSteps([])
@@ -605,8 +643,8 @@ export function AtlasApp() {
     const bridge = window.atlasBridge
     if (!bridge) return
     const result = await bridge.newConversation()
-    resetLiveSession(result.sessionId)
-  }, [resetLiveSession])
+    await refreshConversation(result.sessionId)
+  }, [refreshConversation])
 
   const handleResumeConversation = useCallback(async (targetSessionId: string) => {
     const bridge = window.atlasBridge
@@ -614,16 +652,8 @@ export function AtlasApp() {
     clearTimeout(settleTimer.current)
     stopAudioPlayback()
     const result = await bridge.resumeConversation(targetSessionId)
-    const history = await bridge.getConversation(result.sessionId)
-    resetLiveSession(
-      result.sessionId,
-      history.map((message, index) => ({
-        id: `resumed-${result.sessionId}-${index}`,
-        role: message.role === "assistant" ? "atlas" : "user",
-        text: message.content,
-      })),
-    )
-  }, [resetLiveSession, stopAudioPlayback])
+    await refreshConversation(result.sessionId)
+  }, [refreshConversation, stopAudioPlayback])
 
   const handleConversationDeleted = useCallback(
     (newSessionId: string | null) => {

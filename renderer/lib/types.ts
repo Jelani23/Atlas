@@ -4,6 +4,7 @@ export interface Message {
   text: string
   /** True while this message is still receiving live atlas.streaming tokens. */
   streaming?: boolean
+  requestId?: string
 }
 
 /** One entry in the conversation history list (Conversations tab sidebar). */
