@@ -42,7 +42,7 @@ const memory = { workingMemory: { getHistory: async () => history.slice(-4), app
         'Who is available?', 'What about injuries across the league?', 'Just on my team?']) {
         await state.runInSession('fantasy-test', async () => {
             state.projectQuestion = { path: 'src/tools/fantasy/espnFantasy.js', agentId: 'alice', at: Date.now() };
-            const result = await handleMessage(input, { memory, mode: 'casual', sessionId: 'fantasy-test', taskId: 'test', requestId: 'test' });
+            const result = await handleMessage(input, { memory, mode: 'casual', sessionId: 'fantasy-test', taskId: 'test', requestId: 'test', taskIntent: interpreted.length === 0 ? {task:'input',action:'chat'} : { task:'input', action:'legacy', requestText:input } });
             assert.match(result.reply, /Jitters/);
             assert.match(result.reply, /ranked 2/);
             if (input.includes('overview')) assert.doesNotMatch(result.reply, /Your roster:/, 'Broad overview should not recite the whole roster');

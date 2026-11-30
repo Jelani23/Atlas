@@ -28,6 +28,18 @@ async function main() {
     await assert.rejects(service.capture(window, '2'), /no longer connected/);
     const chosen = await service.capture(window, '1');
     assert.equal(chosen.displayId, '1');
+    let macDisplays = [displays[0]], macSources = [{ id: 'screen:0:0', display_id: '', thumbnail: { isEmpty: () => false, getSize: () => ({width:800,height:500}), toJPEG: () => Buffer.from([255,216,255,217]) } }];
+    const macSingle = createScreenAwareness({ platform:'darwin',
+        screen:{getAllDisplays:()=>macDisplays,getPrimaryDisplay:()=>displays[0]},
+        systemPreferences:{getMediaAccessStatus:()=> 'granted'},desktopCapturer:{getSources:async()=>macSources} });
+    assert.equal((await macSingle.capture(null,'1')).displayId,'1','An unambiguous single Mac screen can omit display_id');
+    macDisplays = displays;
+    await assert.rejects(macSingle.capture(null,'1'),/could not be uniquely captured/);
+    macDisplays = [displays[0]];
+    macSources = [{...macSources[0],display_id:'2'}];
+    await assert.rejects(macSingle.capture(null,'1'),/could not be uniquely captured/);
+    macSources = [{...macSources[0],display_id:'1',thumbnail:{isEmpty:()=>true}}];
+    await assert.rejects(macSingle.capture(null,'1'),/empty screenshot/);
     for (const text of ['describe my screen', 'Please look at my screen.', "What's on my screen?", 'take a screenshot', "Can you tell me what's going on in my screen?", 'Could you describe my screen on monitor 2?']) assert(isScreenRequest(text), text);
     for (const text of ['Can you see my screen?', "Don't take a screenshot", 'How do I take a screenshot?', 'describe my screen and delete files']) assert(!isScreenRequest(text));
     // Intentionally reverse source enumeration; selection must use IDs, not order.

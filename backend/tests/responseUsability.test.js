@@ -13,6 +13,12 @@ Opponent: 363 actual points; 592 to 614.4 projected fantasy points from future g
 
 Final-score scenarios: 1,015 to 1,015 for you; 955 to 977.4 for your opponent.`;
 (async () => {
+    const matchup = "Here's the matchup update for Jitters in DIH RIDERS.\n\nChecked ESPN on November 30 at 9:11 AM CST.\n\nCurrent matchup:\n\nJitters has 0 points against DNA VIBES , with 0 points. The score is tied. No winner has been declared yet.";
+    const matchupReply = await builder.compose({result:builder.normalizeTool({toolName:'espnFantasy',toolResult:matchup}),userInput:"Who am I playing this week?"});
+    assert.match(matchupReply.display,/You’re facing DNA VIBES this week/);
+    assert.match(matchupReply.display,/0 points/);
+    assert.doesNotMatch(matchupReply.display,/Current matchup:|No winner has been declared/);
+    assert.match(matchupReply.display,/November 30 at 9:11 AM CST/);
     const noModel = { complete: () => assert.fail('Known deterministic assessment needs no extra model call') };
     const original = builder.normalizeTool({ toolName: 'espnFantasy', toolResult: forecast });
     const result = await builder.compose({ result: original, userInput: 'Who would you lean towards to win?' }, noModel);

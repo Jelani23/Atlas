@@ -287,7 +287,9 @@ async function handleSessionMessage(userInput, { memory, mode, sessionId, taskId
         const projectQuestion=require('../reasoning/projectQuestion');
         // A league-data request must reach the tool planner even when a prior
         // source discussion or the ESPN tool's filename matches the question.
-        const fantasyRequest = chatOnly ? null : await require('../integrations/espnFantasyIntent').resolve(routingInput, history, { requestId });
+        const fantasyInterpreter = require('../integrations/espnFantasyIntent');
+        const reviewFantasyChat = chatOnly && fantasyInterpreter.shouldReviewChat(routingInput, history);
+        const fantasyRequest = chatOnly && !reviewFantasyChat ? null : await fantasyInterpreter.resolve(routingInput, history, { requestId });
         const question=chatOnly || fantasyRequest ? null : projectQuestion.detect(routingInput,sessionScope.projectQuestion,agent.agentId);
         if (turn.superseded || sessionScope.isSessionClosed()) {
             taskManager.cancelTask(taskId);
@@ -342,7 +344,7 @@ async function handleSessionMessage(userInput, { memory, mode, sessionId, taskId
         // 2. Planner Route
         eventBus.emit(EventTypes.STAGE_STARTED, { taskId, requestId, stage: 'planner', timestamp: Date.now() });
         const plannerStart = Date.now();
-        const toolResult = chatOnly ? { needsTool: false } : await planner.route(intent, routingInput, history, taskId, requestId, { fantasyRequest });
+        const toolResult = chatOnly && !fantasyRequest ? { needsTool: false } : await planner.route(intent, routingInput, history, taskId, requestId, { fantasyRequest });
         sessionScope.codeEvidence = codeEvidence.capture(toolResult, agent.agentId)
             || (toolResult.needsTool ? null : priorCodeEvidence);
         const plannerDuration = Date.now() - plannerStart;

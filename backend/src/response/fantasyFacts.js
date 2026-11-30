@@ -12,7 +12,7 @@ function explicitView(text) {
 
     if (/^(?:what are|show me|list|tell me) (?:my|our) (?:fantasy )?league'?s? scoring (?:rules|settings|weights)$/i.test(value)) return 'scoring';
 
-    if (/^(?:who(?:'s| is) on|list (?:the players on|the roster for)|show me the roster for) my (?:fantasy )?team$/i.test(value)) return 'roster';
+    if (/^(?:remind me )?(?:who(?:'s| is) on|list (?:the players on|the roster for)|show me the roster for) my (?:fantasy(?: basketball)? )?(?:team|roster)$/i.test(value)) return 'roster';
 
     return null;
 

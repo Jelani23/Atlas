@@ -1,7 +1,8 @@
 const actions = ['transactions', 'history', 'roster_history', 'schedule', 'daily_forecast', 'projection_history'];
 function validate(action, value = {}) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid fantasy parameters.');
-    const allowed = ['window', 'give', 'receive', ...(actions.includes(action) ? ['team', 'players', 'day'] : [])];
+    const allowed = ['window', 'give', 'receive', ...(action === 'knowledge' ? ['team'] : actions.includes(action) ? ['team', 'players', 'day'] : [])];
+    if (action === 'knowledge' && ((value.window && value.window !== 'current') || value.give?.length || value.receive?.length)) throw new Error('This roster view shows the latest saved lineup, not a future or hypothetical lineup.');
     if (Object.keys(value).some(key => !allowed.includes(key))) throw new Error('Those parameters do not apply to the requested fantasy view.');
     if (value.window && !['current', 'next'].includes(value.window)) throw new Error('Choose current or next matchup period.');
     for (const key of ['give', 'receive', 'players']) if (value[key] !== undefined && (!Array.isArray(value[key]) || value[key].length > (key === 'players' ? 4 : 3)

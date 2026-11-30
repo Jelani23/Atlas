@@ -22,7 +22,16 @@ function shouldInterpret(message, history) {
     // This gate selects the interpreter, not the operation. Once basketball is
     // in recent context even a pronoun-only follow-up can be interpreted.
     return /\b(?:fantasy|espn|basketball|nba|league|roster|standings|waivers|free agents)\b/i.test(message)
-        || recentContext(history).some(turn => /\b(?:fantasy|espn|basketball|nba)\b/i.test(turn.content));
+        || recentContext(history).some(turn => /\b(?:fantasy|espn|basketball|nba|roster|league|matchup)\b/i.test(turn.content));
+}
+function shouldReviewChat(message, history) {
+    // A narrow second opinion, not a keyword-selected action. The existing
+    // fantasy interpreter must still resolve a supported request; it may say other.
+    const text = String(message).trim();
+    if (/^["“`]|\b(?:don't|don’t|do not|never|hypothetical|for example)\b/i.test(text)) return false;
+    if (/\b(?:favou?rite|music|guitar|piano)\b/i.test(text)) return false;
+    return shouldInterpret(text, history) && /\b(?:my|our|we|i|opponent|matchup)\b/i.test(text)
+        && (/\?/.test(text) || /^(?:could|can|would|show|tell|remind|forecast|compare|list|check|who|what|how|which)\b/i.test(text));
 }
 async function complete(messages, options) {
     const { model, keepAlive } = require('../models/modelRouter').getDefaultModel();
@@ -38,7 +47,7 @@ async function interpret(message, history, { completion = complete, requestId } 
         meaning: { type: 'string' },
         actions: { type: 'array', items: { type: 'string', enum: [...ACTIONS,'other','clarify','unsupported'] }, minItems:1, maxItems: ACTIONS.length },
         parameters: {type:'object',properties:{windowEvidence:{type:'string'},window:{type:'string',enum:['current','next','default']},team:{type:'string'},day:{type:'string'},players:{type:'array',items:{type:'string'},maxItems:4},give:{type:'array',items:{type:'string'},maxItems:3},receive:{type:'array',items:{type:'string'},maxItems:3}},required:['windowEvidence','window','give','receive','team','day','players'],additionalProperties:false}
-    }, required: ['meaning', 'actions','parameters'], additionalProperties: false }, maxTokens: 350, requestId: requestId ? `${requestId}:fantasy-intent` : undefined });
+    }, required: ['meaning', 'actions','parameters'], additionalProperties: false }, context: 8192, maxTokens: 350, requestId: requestId ? `${requestId}:fantasy-intent` : undefined });
     const parsed=extractJSON(raw);
     if (!parsed) return parsed;
     if (parsed.kind) return parsed; // Injectable interpreter fixtures use the normalized contract.
@@ -52,11 +61,21 @@ async function interpret(message, history, { completion = complete, requestId } 
         if (parameters.day) throw new Error('Ungrounded day reference');
         delete parameters.window;
     }
+    // Literal time references outrank a contradictory enum chosen by the model.
+    // Do not convert individual days or implicit references to weekly windows.
+    if (!parameters.day && typeof evidence === 'string' && message.toLowerCase().includes(evidence.toLowerCase())) {
+        if (/^(?:this|current) (?:week|matchup|period)$/i.test(evidence.trim())) parameters.window = 'current';
+        if (/^next (?:week|matchup|period)$/i.test(evidence.trim())) parameters.window = 'next';
+    }
     if (/^\d{4}-\d{2}-\d{2}$/.test(parameters.day || '') && !message.includes(parameters.day)) throw new Error('Date was not supplied by the user');
     delete parameters.windowEvidence;
     if(parameters.window==='default') delete parameters.window;
     for(const key of ['give','receive','players']) if(Array.isArray(parameters[key])&&!parameters[key].length) delete parameters[key];
     for (const key of ['team','day']) if (parameters[key] === '') delete parameters[key];
+    // These views already mean the configured user's team. Accept the redundant
+    // semantic default without discarding a real opponent/name/date constraint.
+    const ownTeamViews = ['overview', 'roster', 'matchup', 'injuries', 'optimize_lineup', 'forecast', 'waiver_scout', 'trade_scout', 'evaluate_trade'];
+    if (parameters.team === 'mine' && parsed.actions?.length && parsed.actions.every(action => ownTeamViews.includes(action))) delete parameters.team;
     return {kind:'read',actions:parsed.actions,parameters};
 }
 async function resolve(message, history = [], options = {}) {
@@ -94,7 +113,7 @@ async function resolve(message, history = [], options = {}) {
         || (parameters?.team && !['mine','opponent','league'].includes(parameters.team) && !referenceText.includes(parameters.team.toLowerCase())))
         return { kind: 'clarify', actions: [], reply: 'Which player or fantasy team did you mean? I could not ground that name in our conversation.' };
     const anchored = /\b(?:fantasy|espn|basketball|nba|league|roster|matchup)\b/i.test(message)
-        || recentContext(history).some(turn => /\b(?:fantasy|espn|basketball|nba)\b/i.test(turn.content));
+        || recentContext(history).some(turn => /\b(?:fantasy|espn|basketball|nba|roster|league|matchup)\b/i.test(turn.content));
     if (result.kind === 'read' && !anchored) result = { kind: 'clarify', actions: [] };
     if (result.actions.includes('forecast') && parameters?.window==='next') result={kind:'unsupported',actions:[]};
     if (result.actions.includes('forecast') && /\b(?:tomorrow|today|tonight|daily|single.day)\b/i.test(message))
@@ -105,4 +124,4 @@ async function resolve(message, history = [], options = {}) {
         || !['roster', 'standings', 'matchup', 'played_games'].includes(action));
     return { kind: 'read', actions, ...(parameters && Object.keys(parameters).length ? {parameters} : {}) };
 }
-module.exports = { resolve, interpret, explicitAction, explicitRequest, shouldInterpret, recentContext };
+module.exports = { resolve, interpret, explicitAction, explicitRequest, shouldInterpret, shouldReviewChat, recentContext };

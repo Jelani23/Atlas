@@ -68,7 +68,8 @@ async function query(action, parameters = {}) {
     if (action === 'projection_history') return `${stamp}\n\n${await require('./projectionHistory').query({ snapshot: row.snapshot, parameters, repository: runtime.repository, config: runtime.config })}`;
     if (action === 'schedule') return `${stamp}\n\n${require('./scheduleQueries').schedule(row.snapshot, parameters, runtime.config)}`;
     if (action === 'daily_forecast') return `${stamp}\n\n${require('./scheduleQueries').daily(row.snapshot, parameters, runtime.config)}`;
-    return `${stamp}\n${row.snapshot.teams.map(team => `${team.team_name}: ${team.roster.map(player => `${player.name} (${player.lineupSlot}, ${player.injuryStatus || 'status unknown'})`).join('; ')}`).join('\n')}`;
+    const teams = require('./references').teams(row.snapshot, parameters.team || 'league', runtime.config.teamId);
+    return `${stamp}\nLatest recorded rosters and lineup slots; this is not a prediction of future lineup changes.\n${teams.map(team => `${team.team_name}: ${team.roster.map(player => `${player.name} (${player.lineupSlot}, ${player.injuryStatus || 'status unknown'})`).join('; ')}`).join('\n')}`;
 }
 function formatSettings(settings) {
     const names = { 0: 'PG', 1: 'SG', 2: 'SF', 3: 'PF', 4: 'C', 5: 'G', 6: 'F', 11: 'UTIL', 12: 'Bench', 13: 'IR' };

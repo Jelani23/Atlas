@@ -16,6 +16,12 @@ const relevantMemory = {
         open_loops: []
     }]
 };
+for (const text of ['Hey Alice, do you remember what we talked about last time?', 'Well do you remember what we talked about in the last chat?']) {
+    assert.strictEqual(resolveReflectionAnswer(text, relevantMemory), relevantMemory.reflections[0].summary);
+    const missing = resolveReflectionAnswer(text, {reflectionScope:{strict:true,reason:'previous'},reflections:[]});
+    assert.match(missing,/summary.*isn’t available/);
+    assert.doesNotMatch(missing,/don't have access to.*past conversations/);
+}
 
 assert.strictEqual(resolveField('What remained to be verified?'), 'open_loops');
 assert.strictEqual(

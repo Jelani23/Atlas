@@ -788,6 +788,12 @@ async function testKnowledgeRetrievalQuarantinesUnverifiedRows() {
 }
 
 async function run() {
+    const recallContext = require('../src/core/contextManager');
+    for (const text of ['Hey Alice, do you remember what we talked about last time?', 'Well do you remember what we talked about in the last chat?']) {
+        assert(recallContext.isRecentSessionReference(text));
+        recallContext.registerPreviousSession('demo-current','demo-previous');
+        assert.deepStrictEqual(recallContext.resolveReflectionScope(text,[],'demo-current').sessionIds,['demo-previous']);
+    }
     testUserNoteClassification();
     testRecentTurnsAreRemovedByExactRowIdentity();
     testConversationScoringUsesTopicsAndImportance();

@@ -1,0 +1,20 @@
+const assert = require('node:assert/strict');
+process.env.SUPABASE_URL='https://example.supabase.co';
+process.env.SUPABASE_SERVICE_ROLE_KEY='test-key';
+process.env.ATLAS_FANTASY_SYNC_ENABLED='false';
+global.fetch=async()=>{throw new Error('Network forbidden');};
+const snapshot=require('./fixtures/fantasySnapshot').snapshot();
+require('../src/integrations/espnFantasy').configuration=()=>({leagueId:1,season:2027,teamId:7});
+const runtime=require('../src/integrations/fantasyKnowledge/runtime');
+runtime.get().repository.current=async()=>({snapshot,observed_at:new Date().toISOString()});
+(async()=>{
+    const result=await runtime.query('knowledge',{team:'opponent',window:'current'});
+    assert.match(result,/Rival Guard.*PG/);
+    assert.doesNotMatch(result,/Flexible Star/);
+    assert.match(result,/Latest recorded/);
+    assert.match(await runtime.query('knowledge',{team:'mine'}),/Flexible Star/);
+    assert.match(await runtime.query('knowledge'),/Flexible Star/);
+    assert.match(await runtime.query('knowledge'),/Rival Guard/);
+    await assert.rejects(runtime.query('knowledge',{team:'opponent',window:'next'}),/not a future/);
+    console.log('Opponent lineup: source-scoped current slots, own/all selection, future rejection passed');
+})().catch(error=>{console.error(error);process.exitCode=1;});

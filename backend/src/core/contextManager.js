@@ -170,7 +170,8 @@ function isRecentSessionReference(text) {
     const input = String(text || '').toLowerCase();
     const recentFirst = /\b(previous|last|latest|most recent)(?:\s+\w+){0,3}\s+(conversation|session|chat)\b/;
     const sessionFirst = /\b(conversation|session|chat)(?:\s+\w+){0,3}\s+(previous|last|latest|most recent)\b/;
-    return recentFirst.test(input) || sessionFirst.test(input);
+    return recentFirst.test(input) || sessionFirst.test(input)
+        || /\b(?:talked|talk|discussed|discuss|working|worked)\b.*\blast time\b|\blast time\b.*\b(?:talked|talk|discussed|discuss|working|worked)\b/.test(input);
 }
 
 function extractReferencedSessionIds(text) {

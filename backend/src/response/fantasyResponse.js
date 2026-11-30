@@ -8,6 +8,17 @@ function injurySummary(row) {
     return `${match[1]} is listed as ${match[2].toLowerCase().replace(/_/g, '-')}.${details}`;
 }
 function summarize(raw, userInput = '') {
+    if (typeof raw === 'string' && /^Here's the matchup update for /.test(raw)
+        && (raw.match(/^(?:Here's |ESPN analysis for )/gm) || []).length === 1
+        && !/\b(?:full|complete|detailed|raw|breakdown)\b/i.test(userInput)) {
+        const match = raw.match(/^(.+?) has ([\d,.]+) points against (.+?), with ([\d,.]+) points\. (.+)$/m);
+        const stamp = raw.match(/^Checked ESPN .+$/m)?.[0];
+        const header = raw.match(/^Here's the matchup update for (.+?) in (.+?)\./);
+        if (match && header && match[1] === header[1] && !/\b(?:unavailable|incomplete|stale|warning)\b/i.test(raw)) {
+            return {kind:'matchup',leads:[`You’re facing ${match[3].trim()} this week.`],
+                facts:[`${match[1].trim()} has ${match[2]} points; ${match[3].trim()} has ${match[4]}. ${match[5].replace(/ No winner has been declared yet\./,'')}`],warnings:[],stamp};
+        }
+    }
     if (typeof raw !== 'string' || !/^(?:ESPN analysis for |Here's the update for )/.test(raw)) return null;
     if (/\b(?:full|complete|detailed|all|every|raw|methodology|assumptions|breakdown|how.*calculat)\b/i.test(userInput)) return null;
     const paragraphs = raw.split(/\r?\n\s*\r?\n/).map(p => p.trim()).filter(Boolean);

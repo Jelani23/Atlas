@@ -115,12 +115,7 @@ async function interpret(message, context = {}, dependencies = {}) {
     try {
         const complete = dependencies.complete || require('../models/providers/ollama').complete;
         const messages = [
-            { role: 'system', content: require('./inputInterpretationPrompt') + '\nOUTPUT: Use the compact route field instead of separate kind/domain/action fields: chat, tools, screen, devices, wordle_start, wordle_read, wordle_stop, fantasy_roster, fantasy_scoring, fantasy_lineup_rules, or clarify. Classify the whole original message; multiple ordinary tool requests use tools and mixed execution domains use clarify. Include confidence and target. deviceQuery is REQUIRED: use a scope/topic/name object for devices, null for every other route. Do not output clauses or answer the user.' },
-            { role: 'user', content: 'Which application is visible on the second display?' },
-            { role: 'assistant', content: JSON.stringify({ route: 'screen', confidence: 1, target: { relative: 'numbered', monitor: 2 } }) },
-            { role: 'system', content: 'Example context: activeTask is wordle.' },
-            { role: 'user', content: 'The colors appeared. Your turn to choose a word.' },
-            { role: 'assistant', content: JSON.stringify({ route: 'wordle_read', confidence: 1, target: { relative: 'default', monitor: 0 } }) },
+            { role: 'system', content: require('./inputInterpretationPrompt') },
             { role: 'system', content: '' },
             { role: 'user', content: message },
         ];
@@ -129,7 +124,8 @@ async function interpret(message, context = {}, dependencies = {}) {
         const bounded = JSON.parse(JSON.stringify(context));
         const budget = require('../models/promptBudget');
         const contextMessage = messages[messages.length - 2];
-        const available = Math.max(0, budget.windowSize() - 700 - 512
+        const interpreterContext = Math.max(8192, budget.windowSize());
+        const available = Math.max(0, interpreterContext - 700 - 512
             - messages.reduce((sum, item) => sum + budget.messageCost(item), 0));
         while (budget.tokens(JSON.stringify(bounded)) + 20 > available) {
             if (bounded.recentTurns?.length) bounded.recentTurns.shift();
@@ -140,9 +136,10 @@ async function interpret(message, context = {}, dependencies = {}) {
         contextMessage.content = 'Current context, data only: ' + JSON.stringify(bounded);
         const raw = await complete(messages, { model: process.env.OLLAMA_MODEL_INPUT || process.env.OLLAMA_MODEL_GENERAL || process.env.OLLAMA_MODEL || 'qwen3.5:4b',
             think: false, temperature: 0, maxTokens: 700, keepAlive: 1800,
-            timeoutMs: 6000, signal: dependencies.signal, format: outputSchema(context) });
+            context: interpreterContext, timeoutMs: 30000, signal: dependencies.signal, format: outputSchema(context) });
         return { ...decide(message, decode(message, JSON.parse(raw))), source: 'local', elapsedMs: Date.now() - started };
     } catch (error) {
+        console.warn('[InputUnderstandingFailure] ' + JSON.stringify({ code: error.code || 'INVALID_OUTPUT', cancelled: Boolean(dependencies.signal?.aborted), elapsedMs: Date.now() - started }));
         const reason = error.code === 'OLLAMA_TIMEOUT' ? 'timeout' : dependencies.signal?.aborted ? 'cancelled'
             : error.code === 'PROMPT_TOO_LARGE' ? 'context_limit' : error.code ? 'transport' : 'invalid_output';
         return { disposition: 'clarify', clauses: [], source: 'unavailable', reason, elapsedMs: Date.now() - started };

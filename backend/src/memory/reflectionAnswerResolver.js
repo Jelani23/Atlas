@@ -39,7 +39,7 @@ function resolveField(input) {
     if (/\b(?:compar(?:e|ed|ison)|two (?:approaches|things|options|paths))\b/i.test(input)) {
         return 'comparisons';
     }
-    if (/\b(?:what (?:was|were) discussed|what did we (?:discuss|talk about)|what (?:was|is) (?:that|the) (?:chat|conversation|session) about)\b/i.test(input)) {
+    if (/\b(?:what (?:was|were) discussed|what did we (?:discuss|talk about)|what we (?:discussed|talked about)|what (?:was|is) (?:that|the) (?:chat|conversation|session) about)\b/i.test(input)) {
         return 'summary';
     }
     return null;
@@ -95,6 +95,7 @@ function resolveReflectionAnswer(userInput, relevantMemory) {
         if (relevantMemory.reflectionScope.reason === 'title') {
             return `I found the conversation titled "${relevantMemory.reflectionScope.title}", but its reflection is not available yet.`;
         }
+        if (resolveField(userInput) === 'summary') return 'I can recall saved conversations, but the summary for that conversation isn’t available in this retrieval. I don’t want to invent what we discussed.';
         return null;
     }
 

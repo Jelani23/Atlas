@@ -60,7 +60,8 @@ function createScreenAwareness({ screen, desktopCapturer, systemPreferences, pla
             if (!selected) throw new Error('No monitor is available. Check the Screen menu.');
             info = inventory(window);
             if (!info.displays.some(d => d.id === selected.id)) throw new Error('The selected monitor disconnected before capture.');
-            if (['denied', 'restricted'].includes(info.permission)) throw new Error('Screen Recording permission is denied. Enable it for Electron/Atlas in macOS System Settings â†’ Privacy & Security, then restart the client.');
+            console.log('[ScreenCapture] ' + JSON.stringify({ phase: 'starting', platform, permission: info.permission, executable: process.execPath, selectedDisplayId: selected.id, displayIds: info.displays.map(d => d.id) }));
+            if (['denied', 'restricted'].includes(info.permission)) throw new Error('Screen Recording permission is denied for the running Electron app. Enable that app in macOS System Settings > Privacy & Security > Screen & System Audio Recording, then fully quit and reopen it.');
             // Enumerate only screen sources; never fall back to an arbitrary source
             // when Electron cannot associate it with the requested display.
             let timer;
@@ -69,8 +70,17 @@ function createScreenAwareness({ screen, desktopCapturer, systemPreferences, pla
                 new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Screen capture timed out. Check Screen Recording permission and restart the client.')), 20000); }),
             ]).finally(() => clearTimeout(timer));
             const matches = sources.filter(item => String(item.display_id) === selected.id);
-            const source = matches.length === 1 ? matches[0] : null;
-            if (!source || source.thumbnail.isEmpty()) throw new Error('The selected monitor could not be uniquely captured. Check Screen Recording permission and refresh the screen list.');
+            // Electron documents that display_id may be empty. On a Mac with
+            // exactly one display and one screen source there is no ambiguity.
+            // Never ignore an explicit mismatched ID or guess among monitors.
+            const singleMacSource = platform === 'darwin' && info.displays.length === 1 && sources.length === 1
+                && sources[0].display_id === '' && /^screen:/.test(sources[0].id || '');
+            const source = matches.length === 1 ? matches[0] : singleMacSource ? sources[0] : null;
+            console.log('[ScreenCapture] ' + JSON.stringify({ phase: 'sources', permission: info.permission,
+                sources: sources.map(s => ({ id: s.id, displayId: s.display_id, empty: s.thumbnail.isEmpty() })),
+                selection: matches.length === 1 ? 'display-id' : singleMacSource ? 'single-mac-screen' : 'unresolved' }));
+            if (!source) throw new Error('The selected monitor could not be uniquely captured: the capture sources do not match its display ID. Copy the [ScreenCapture] terminal lines for diagnosis.');
+            if (source.thumbnail.isEmpty()) throw new Error('macOS/Electron returned an empty screenshot. Check Screen Recording access for the running app; the [ScreenCapture] log shows its executable and permission status.');
             const size = source.thumbnail.getSize();
             const data = source.thumbnail.toJPEG(85).toString('base64');
             if (data.length > 4 * 1024 * 1024) throw new Error('Screenshot exceeds the transfer limit.');
@@ -78,6 +88,9 @@ function createScreenAwareness({ screen, desktopCapturer, systemPreferences, pla
             const imageHash = require('node:crypto').createHash('sha256').update(data).digest('hex');
             console.log(`[ScreenCapture] display=${selected.id} source=${source.id} label=${selected.label} image=${imageHash.slice(0, 12)}`);
             return { mimeType: 'image/jpeg', data, width: size.width, height: size.height, displayId: selected.id, capturedAt: now(), displayLabel: selected.label, sourceId: source.id, imageHash };
+        } catch (error) {
+            console.warn('[ScreenCapture] ' + JSON.stringify({ phase: 'failed', platform, message: error.message }));
+            throw error;
         } finally { capturing = false; }
     }
     return { inventory, capture };

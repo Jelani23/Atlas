@@ -18,10 +18,10 @@ function normalizeTool(route) {
     if (route.toolName === 'espnFantasy' && /^(?:ESPN denied access\.|ESPN data could not be fetched|The ESPN request failed or timed out|The ESPN bridge returned an invalid response|Set ESPN_LEAGUE_ID)/.test(String(route.toolResult)))
         return envelope({ task: 'espnFantasy', status: 'failure', display, speech, errors: [display] });
     if (route.toolName === 'espnFantasy' && typeof route.toolResult === 'string'
-        && /^(?:ESPN analysis for |Here's the update for )/.test(route.toolResult)
+        && /^(?:ESPN analysis for |Here's the (?:matchup )?update for )/.test(route.toolResult)
         && !['failed', 'failure', 'partial', 'blocked'].includes(route.status) && !route.failedCount) {
         return envelope({ task: 'espnFantasy', status: 'success', data: { report: route.toolResult },
-            display, speech, metadata: { adapter: 'espn-report' } });
+            display, speech, warnings: route.warnings || [], errors: route.errors || [], metadata: { adapter: 'espn-report' } });
     }
     const steps = route.toolName === 'multi_tool' && Array.isArray(route.toolResults) ? route.toolResults
         : [{ toolName: route.toolName, result: route.toolResult, status: route.status }];

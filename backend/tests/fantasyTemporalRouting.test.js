@@ -23,6 +23,14 @@ const { createRepository } = require('../src/integrations/fantasyKnowledge/repos
     assert.equal(staleTime.kind, 'clarify', 'Missing historical date must not come from stale conversation');
     const unrelated = await intent.resolve('Let us talk about music instead.', context, { completion: completion(['other'], {}) });
     assert.equal(unrelated, null);
+    const currentForecast = await intent.resolve('Could you forecast my matchup for this week?',context,{completion:completion(['forecast'],{window:'next',windowEvidence:'this week'})});
+    assert.equal(currentForecast.kind,'read'); assert.equal(currentForecast.parameters.window,'current');
+    const opponentLineup = await intent.resolve('Could you tell me my opponent lineup for this week?',context,{completion:completion(['knowledge'],{team:'opponent',window:'next',windowEvidence:'this week'})});
+    assert.equal(opponentLineup.kind,'read'); assert.equal(opponentLineup.parameters.team,'opponent'); assert.equal(opponentLineup.parameters.window,'current');
+    const futureLineup = await intent.resolve('Show my opponent lineup next week',context,{completion:completion(['knowledge'],{team:'opponent',window:'current',windowEvidence:'next week'})});
+    assert.equal(futureLineup.kind,'clarify');
+    assert.equal((await intent.resolve('Show my fantasy roster', context, { completion: completion(['roster'], {team:'mine'}) })).kind,'read');
+    assert.equal((await intent.resolve('Show my opponent fantasy roster', context, { completion: completion(['roster'], {team:'opponent'}) })).kind,'clarify','Never silently substitute the user for an opponent');
     // Verify the repository applies server-side filters before limiting results.
     const calls = [];
     const client = { from(table) { calls.push(['from', table]); const chain = {};
