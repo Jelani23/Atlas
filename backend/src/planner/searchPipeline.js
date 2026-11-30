@@ -3,7 +3,8 @@ const { SEARCH_STATUS, isUsableSearchResult } = require('../utils/searchEvidence
 const SEARCH_DELAY = 1000; // Configurable delay (Atlas's suggestion!)
 
 function normalizeSearchRequest(message) {
-    const raw = String(message || '').trim();
+    const request = require('../intent/explicitToolRequest').parseExplicitToolRequest(message);
+    const raw = request?.toolName === 'webSearch' ? request.args[0] : String(message || '').trim();
     const normalized = raw
         .replace(/^(?:please\s+)?(?:search|look up|find)(?:\s+the)?\s+(?:web|internet|online)\s+(?:for\s+)?/i, '')
         .replace(/^(?:please\s+)?(?:search|look up|find)\s+(?:for\s+)?/i, '')

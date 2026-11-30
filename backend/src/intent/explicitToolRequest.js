@@ -4,6 +4,13 @@ function parseExplicitToolRequest(message) {
     const text = String(message).trim().replace(/^(?:(?:okay|ok|alright|well)[, ]+)+/i, '')
         .replace(/^let'?s test(?: out)? (?:some )?other things\.\s*/i, '')
         .replace(/^(?:please\s+)?(?:(?:can|could|would) you\s+)?(?:please\s+)?/i, '');
+    const search = text.match(/^(?:search (?:the )?(?:web|internet)(?: for)?|search online(?: for)?|search up|google|look up(?: online)?|find online)\s+(.+?)[?.!]*$/i);
+    if (search && !/[;\n]/.test(search[1])
+        && !/\b(?:and|then)\s+(?:please\s+)?(?:delete|save|write|send|email|calculate|read|open|run|search|look up)\b/i.test(search[1])
+        && !/^(?:(?:the|my|our|your)\s+)?(?:file|code|note|task|memory|function|variable|symbol)\b/i.test(search[1])) {
+        const query = search[1].replace(/\s+(?:on (?:the )?(?:web|internet)|online)$/i, '').trim();
+        if (query) return { toolName: 'webSearch', args: [query] };
+    }
     const math = text.match(/^(?:calculate|work out(?: what)?|what is|what's)\s+(.+?)(?:\s+is)?(?:\s+for me)?[?.!]*$/i);
     if (math) {
         const expression = normalizeArithmeticExpression(math[1]);
