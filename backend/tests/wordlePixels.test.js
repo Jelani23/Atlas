@@ -25,6 +25,33 @@ function fixture(marks, light = false) {
         const jpeg = await sharp(data, { raw: { width, height, channels } }).resize({ width: 640 }).jpeg({ quality: 85 }).toBuffer();
         assert.deepEqual((await prepare(jpeg.toString('base64'))).marks, marks, 'JPEG scaling must preserve measured colors');
     }
+    // A split desktop may contain same-colored UI controls at the exact same
+    // height as the board. They are not additional columns in the Wordle grid.
+    for (const left of [35, 435]) {
+        for (const light of [false, true]) {
+            const split = fixture([], light);
+            const colors = light ? { B: [120,124,126], Y: [201,180,88], G: [106,170,100] }
+                : { B: [58,58,60], Y: [181,159,59], G: [83,141,78] };
+            marks.forEach((row, i) => {
+                [...row].forEach((mark, j) => {
+                    split.box(left + j * 45, 100 + i * 45, 40, 40, colors[mark]);
+                    split.box(left + j * 45 + 14, 110 + i * 45, 8, 18, [255,255,255]);
+                });
+                split.box(left < 400 ? 640 : 60, 100 + i * 45, 40, 40, colors.B);
+            });
+            assert.deepEqual(findGrid(split.data, width, height).map(row => row.map(tile => tile.mark).join('')), marks);
+            const jpeg = await sharp(split.data, { raw: { width, height, channels } })
+                .resize({ width: 640 }).jpeg({ quality: 85 }).toBuffer();
+            const prepared = await prepare(jpeg.toString('base64'));
+            assert.deepEqual(prepared.marks, marks, 'Split desktop must retain measured colors after scaling');
+            const cropped = await sharp(Buffer.from(prepared.data, 'base64')).metadata();
+            assert.equal(cropped.width, 900);
+            assert(Math.abs(cropped.height - 900) < 30, 'Crop contains only the five-row board, not adjacent app controls');
+        }
+    }
+    const multiple = fixture(['BBBBY']);
+    for (let j = 0; j < 5; j++) multiple.box(10 + j * 35, 300, 30, 30, [83,141,78]);
+    assert.throws(() => findGrid(multiple.data, width, height), /More than one grid/);
     assert.equal(findGrid(fixture([]).data, width, height), null);
     const jitter = fixture([]);
     [220, 275, 331, 387, 444].forEach(x => jitter.box(x, 100, 51, 51, [83, 141, 78]));

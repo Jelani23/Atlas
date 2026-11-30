@@ -28,29 +28,42 @@ function findGrid(data, width, height, channels = 3) {
         if (w >= 18 && h >= 18 && w <= 240 && h <= 240 && w / h > 0.85 && w / h < 1.15 && count / (w * h) > 0.65)
             tiles.push({ left, top, width: w, height: h, mark: ['', 'B', 'Y', 'G'][color] });
     }
-    const groups = [];
-    for (const tile of tiles.sort((a, b) => a.top - b.top || a.left - b.left)) {
-        let group = groups.find(row => Math.abs(row[0].top - tile.top) <= Math.max(3, tile.height * 0.1));
-        if (!group) groups.push(group = []);
-        group.push(tile);
+    // Find local five-tile runs rather than requiring every square at the
+    // same screen height to belong to Wordle. A neighboring Atlas window can
+    // contain matching gray squares without being part of the game board.
+    const rows = [];
+    const tolerance = 4;
+    const sameSize = (a, b) => Math.abs(a.width - b.width) < tolerance && Math.abs(a.height - b.height) < tolerance;
+    const sorted = tiles.sort((a, b) => a.top - b.top || a.left - b.left);
+    for (const first of sorted) {
+        const peers = sorted.filter(tile => tile.left >= first.left && sameSize(first, tile)
+            && Math.abs(tile.top - first.top) <= Math.max(3, first.height * 0.1));
+        for (const last of peers) {
+            const step = (last.left - first.left) / 4;
+            if (step <= first.width || step >= first.width * 1.4) continue;
+            const row = [first];
+            for (let column = 1; column < 5; column++) {
+                const matches = peers.filter(tile => Math.abs(tile.left - first.left - column * step) < tolerance);
+                if (matches.length !== 1) break;
+                row.push(matches[0]);
+            }
+            if (row.length === 5 && !rows.some(existing => existing.every((tile, i) => tile === row[i]))) rows.push(row);
+        }
     }
-    const rows = groups.map(group => group.sort((a, b) => a.left - b.left)).filter(row => {
-        if (row.length !== 5) return false;
-        // JPEG/resizing can move individual detected edges by 1-2 pixels;
-        // use the full row span so that error does not accumulate by column.
-        const step = (row[4].left - row[0].left) / 4;
-        return step > row[0].width && step < row[0].width * 1.4 && row.every((tile, i) =>
-            Math.abs(tile.width - row[0].width) < 4 && Math.abs(tile.height - row[0].height) < 4 && Math.abs(tile.left - row[0].left - i * step) < 4);
-    });
     if (!rows.length) return null;
+    rows.sort((a, b) => a[0].top - b[0].top);
     const first = rows[0], size = first[0].height;
-    if (rows.length > 6 || rows.some((row, i) => row.some((tile, j) => Math.abs(tile.left - first[j].left) > 3 || Math.abs(tile.width - first[j].width) > 3)
+    if (rows.length > 6 || rows.some((row, i) => row.some((tile, j) => Math.abs(tile.left - first[j].left) > 3 || !sameSize(tile, first[j]))
         || (i > 0 && (row[0].top - rows[i - 1][0].top < size || row[0].top - rows[i - 1][0].top > size * 1.4))))
         throw new Error('More than one grid or an incomplete grid is visible. Show one settled Wordle board.');
-    // A partially revealed row near this grid is not a completed observation.
-    if (groups.some(group => !rows.includes(group) && group.some(tile => tile.left >= first[0].left - 3 && tile.left <= first[4].left + 3
-        && tile.top >= first[0].top - size * 1.4 && tile.top <= first[0].top + size * 8)))
+    const used = new Set(rows.flat());
+    // Check only matching tile geometry in this board's columns. Unrelated
+    // controls elsewhere on the desktop must not look like a partial reveal.
+    if (tiles.some(tile => !used.has(tile) && sameSize(tile, first[0])
+        && first.some(column => Math.abs(tile.left - column.left) < tolerance)
+        && tile.top >= first[0].top - size * 1.4 && tile.top <= first[0].top + size * 6.5))
         throw new Error('Some Wordle tiles are still revealing or obscured. Wait for the row to settle and say “done”.');
+
     return rows;
 }
 
