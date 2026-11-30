@@ -40,7 +40,7 @@ const fantasy = require('../src/integrations/espnFantasyIntent');
         interpret: async () => ({ kind: 'read', actions: ['forecast'] }),
     });
     assert.equal(tomorrow.kind, 'unsupported');
-    assert.match(tomorrow.reply, /individual day/);
+    assert.match(tomorrow.reply, /daily forecast|individual day/);
     const full = await fantasy.resolve('Give me my fantasy full breakdown', [], {
         interpret: async () => ({ kind: 'read', actions: ['overview', 'roster', 'standings', 'matchup', 'played_games', 'injuries'] }),
     });

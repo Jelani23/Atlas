@@ -11,7 +11,7 @@ const context = { sessionId: 'device-questions', interaction: { connectionId: 'p
 async function main() {
     for (const text of ['Which devices are connected?', 'Is my MacBook online?', 'What can my computers do?', 'And what about its microphone?']) {
         const result = await prepare(text, context, { complete: async messages => {
-            assert.match(messages[0].content, /devices\/read/);
+            assert.match(messages[0].content, /device_current/);
             return JSON.stringify({ clauses: [clause(text)] });
         } });
         assert.equal(result.task, 'devices');

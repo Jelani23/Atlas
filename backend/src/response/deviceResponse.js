@@ -10,8 +10,9 @@ function selectDevices(inventory, query) {
     const devices = inventory?.devices || [];
     if (query.scope === 'current') return devices.filter(device => device.current);
     if (query.scope !== 'named') return devices;
-    const name = query.name.trim().toLowerCase();
-    const exact = devices.filter(device => device.client.displayName.toLowerCase() === name);
+    const suppliedName = query.name.trim().toLowerCase();
+    const name = suppliedName.replace(/^(?:my|the|our)\s+/, '');
+    const exact = devices.filter(device => device.client.displayName.toLowerCase() === suppliedName || device.client.displayName.toLowerCase() === name);
     if (exact.length) return exact;
     // Alias matching selects registered records only; it never invents hardware.
     return devices.filter(({ client }) => {
@@ -22,6 +23,7 @@ function selectDevices(inventory, query) {
     });
 }
 function render(inventory, query = defaultQuery) {
+    if (query.scope === 'host') return `The backend runs on ${({ win32: 'Windows', darwin: 'macOS', linux: 'Linux' })[process.platform] || process.platform}.`;
     const devices = selectDevices(inventory, query);
     if (query.scope === 'current' && devices.length !== 1) return 'I can’t identify the device sending this message from its registration.';
     if (query.scope === 'named' && devices.length !== 1) return devices.length
@@ -59,7 +61,7 @@ function render(inventory, query = defaultQuery) {
     return lines.join('\n');
 }
 function normalize(inventory, query = defaultQuery) {
-    if (!inventory) return envelope({ task: 'devices', status: 'unknown', display: 'I couldn’t read the device inventory. Try again from a connected Atlas client.' });
-    return envelope({ task: 'devices', status: 'success', data: { inventory, query }, display: render(inventory, query), metadata: { observedAt: inventory.observedAt } });
+    if (!inventory && query.scope !== 'host') return envelope({ task: 'devices', status: 'unknown', display: 'I couldn’t read the device inventory. Try again from a connected Atlas client.' });
+    return envelope({ task: 'devices', status: 'success', data: { inventory, query }, display: render(inventory, query), metadata: { observedAt: inventory?.observedAt } });
 }
 module.exports = { render, normalize, selectDevices };
