@@ -58,6 +58,26 @@ function fixture(marks, light = false) {
     assert.equal(findGrid(jitter.data, width, height)[0].length, 5, 'Edge jitter must not accumulate across columns');
     const partial = fixture(['BBBBY', 'GBG']);
     assert.throws(() => findGrid(partial.data, width, height), /revealing/);
+    // Matching keyboard/control squares below the sixth row or between row
+    // positions must not trap a settled board in the "done" retry loop.
+    for (const light of [false, true]) {
+        for (const completed of [1, 2, 3, 6]) {
+            const expected = Array.from({ length: completed }, () => 'BYBGB');
+            const desktop = fixture(expected, light);
+            const gray = light ? [120,124,126] : [58,58,60];
+            desktop.box(220, 490, 60, 60, gray); // Seventh row position: keyboard.
+            desktop.box(285, 35, 60, 60, gray); // Earlier cell remains ambiguous.
+            if (completed < 6) assert.throws(() => findGrid(desktop.data, width, height), /revealing/);
+            desktop.box(285, 35, 60, 60, light ? [255,255,255] : [18,18,18]);
+            assert.deepEqual(findGrid(desktop.data, width, height).map(row => row.map(tile => tile.mark).join('')), expected);
+            const jpeg = await sharp(desktop.data, { raw: { width, height, channels } })
+                .resize({ width: 640 }).jpeg({ quality: 85 }).toBuffer();
+            assert.deepEqual((await prepare(jpeg.toString('base64'))).marks, expected);
+        }
+        const offRow = fixture(['BYBGB'], light);
+        offRow.box(220, 195, 60, 60, light ? [120,124,126] : [58,58,60]);
+        assert.equal(findGrid(offRow.data, width, height).length, 1);
+    }
     const gap = fixture(['BBBBY']);
     // A completed row after a missing row must never be compacted silently.
     for (let j = 0; j < 5; j++) gap.box(220 + 65 * j, 230, 60, 60, [83, 141, 78]);

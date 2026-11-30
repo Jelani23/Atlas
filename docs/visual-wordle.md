@@ -6,6 +6,8 @@ Visual games on empty boards now choose randomly from twelve familiar, vocabular
 
 ## Current reader: measured tile colors
 
+The partial-reveal check now requires both a board column and a measured row position within the six-row grid. Matching squares below the board or between its row positions no longer cause an endless “still revealing” retry. Regression fixtures cover one, two, three and six completed rows, light/dark palettes, and resized JPEG captures; actual partial rows still fail safely. Logs identify this reader as `local-grid-v3` and include a partial-tile count. Restart the backend to load this change. The reported Greg Cameron Infinite Wordle half-screen session has not yet been verified live.
+
 Completed rows now use `backend/src/puzzles/wordlePixels.js`: decode the request-local image with Sharp, locate five aligned square tiles per row using the standard dark/light Wordle palettes, and measure gray/yellow/green backgrounds. It checks spacing and row continuity, rejects partial reveals and ambiguous layouts, then crops/enlarges the grid. Qwen transcribes only the words from that crop. Code attaches measured colors and runs the existing clue/duplicate-letter validation. No OCR model or cloud service is involved. General screen descriptions are unchanged.
 
 If no completed grid can be measured, the older vision path can still identify an empty board or explain a missing/unclear board, but cannot submit model-guessed colored rows to the solver. Standard color themes are supported; high-contrast themes and nonstandard clones may be rejected. Letter recognition still depends on Qwen and can fail. Cropped images remain request-local.

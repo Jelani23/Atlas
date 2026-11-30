@@ -59,11 +59,25 @@ function findGrid(data, width, height, channels = 3, diagnostics = {}) {
         || (i > 0 && (row[0].top - rows[i - 1][0].top < size || row[0].top - rows[i - 1][0].top > size * 1.4))))
         throw new Error('More than one grid or an incomplete grid is visible. Show one settled Wordle board.');
     const used = new Set(rows.flat());
-    // Check only matching tile geometry in this board's columns. Unrelated
-    // controls elsewhere on the desktop must not look like a partial reveal.
-    if (tiles.some(tile => !used.has(tile) && sameSize(tile, first[0])
-        && first.some(column => Math.abs(tile.left - column.left) < tolerance)
-        && tile.top >= first[0].top - size * 1.4 && tile.top <= first[0].top + size * 6.5))
+    // A column match alone is not a board cell: keyboard keys and desktop
+    // controls can share both its color and size in a half-screen layout.
+    // Use measured row spacing (or column spacing for a single square row)
+    // and require an actual cell position in the six-row board.
+    const rowStep = rows.length > 1
+        ? (rows.at(-1)[0].top - first[0].top) / (rows.length - 1)
+        : (first[4].left - first[0].left) / 4;
+    const rowTolerance = Math.max(3, size * 0.1);
+    const partialTiles = tiles.filter(tile => {
+        const rowIndex = Math.round((tile.top - first[0].top) / rowStep);
+        return !used.has(tile) && sameSize(tile, first[0])
+            && first.some(column => Math.abs(tile.left - column.left) < tolerance)
+            // Include earlier partial rows, so a hidden first row is not
+            // silently discarded when the next row is fully visible.
+            && rowIndex >= -(6 - rows.length) && rowIndex <= 5
+            && Math.abs(tile.top - first[0].top - rowIndex * rowStep) <= rowTolerance;
+    });
+    diagnostics.partialTiles = partialTiles.length;
+    if (partialTiles.length)
         throw new Error('Some Wordle tiles are still revealing or obscured. Wait for the row to settle and say “done”.');
 
     return rows;
@@ -73,7 +87,7 @@ async function prepare(data) {
     const sharp = require('sharp');
     const input = Buffer.from(data, 'base64');
     const { data: pixels, info } = await sharp(input, { limitInputPixels: 4096 * 4096 }).removeAlpha().toColourspace('srgb').raw().toBuffer({ resolveWithObject: true });
-    const diagnostics = { reader: 'local-grid-v2', width: info.width, height: info.height,
+    const diagnostics = { reader: 'local-grid-v3', width: info.width, height: info.height,
         image: require('node:crypto').createHash('sha256').update(data).digest('hex').slice(0, 12) };
     let rows;
     try {
