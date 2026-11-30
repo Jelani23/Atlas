@@ -4,7 +4,7 @@ const palettes = [
     ['Y', 181, 159, 59], ['Y', 201, 180, 88],
     ['B', 58, 58, 60], ['B', 120, 124, 126],
 ];
-function findGrid(data, width, height, channels = 3) {
+function findGrid(data, width, height, channels = 3, diagnostics = {}) {
     const labels = new Uint8Array(width * height);
     for (let i = 0; i < labels.length; i++) {
         const offset = i * channels;
@@ -31,6 +31,7 @@ function findGrid(data, width, height, channels = 3) {
     // Find local five-tile runs rather than requiring every square at the
     // same screen height to belong to Wordle. A neighboring Atlas window can
     // contain matching gray squares without being part of the game board.
+    diagnostics.tileCandidates = tiles.length;
     const rows = [];
     const tolerance = 4;
     const sameSize = (a, b) => Math.abs(a.width - b.width) < tolerance && Math.abs(a.height - b.height) < tolerance;
@@ -50,6 +51,7 @@ function findGrid(data, width, height, channels = 3) {
             if (row.length === 5 && !rows.some(existing => existing.every((tile, i) => tile === row[i]))) rows.push(row);
         }
     }
+    diagnostics.completedRows = rows.length;
     if (!rows.length) return null;
     rows.sort((a, b) => a[0].top - b[0].top);
     const first = rows[0], size = first[0].height;
@@ -71,7 +73,19 @@ async function prepare(data) {
     const sharp = require('sharp');
     const input = Buffer.from(data, 'base64');
     const { data: pixels, info } = await sharp(input, { limitInputPixels: 4096 * 4096 }).removeAlpha().toColourspace('srgb').raw().toBuffer({ resolveWithObject: true });
-    const rows = findGrid(pixels, info.width, info.height, info.channels);
+    const diagnostics = { reader: 'local-grid-v2', width: info.width, height: info.height,
+        image: require('node:crypto').createHash('sha256').update(data).digest('hex').slice(0, 12) };
+    let rows;
+    try {
+        rows = findGrid(pixels, info.width, info.height, info.channels, diagnostics);
+        diagnostics.status = rows ? 'measured' : 'not_found';
+    } catch (error) {
+        diagnostics.status = 'rejected';
+        throw error;
+    } finally {
+        // Match this hash to ScreenCapture without retaining pixels or chat text.
+        console.log('[WordlePixels] ' + JSON.stringify(diagnostics));
+    }
     if (!rows) return null;
     const first = rows[0][0], last = rows.at(-1)[4];
     const region = { left: first.left, top: first.top, width: last.left + last.width - first.left, height: last.top + last.height - first.top };

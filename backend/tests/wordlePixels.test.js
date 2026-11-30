@@ -62,5 +62,13 @@ function fixture(marks, light = false) {
     // A completed row after a missing row must never be compacted silently.
     for (let j = 0; j < 5; j++) gap.box(220 + 65 * j, 230, 60, 60, [83, 141, 78]);
     assert.throws(() => findGrid(gap.data, width, height), /incomplete/);
+    // Optional private regression image: never copy the user's desktop into git.
+    if (process.env.WORDLE_SCREENSHOT_PATH) {
+        const input = require('node:fs').readFileSync(process.env.WORDLE_SCREENSHOT_PATH);
+        for (const size of [2048, 1600, 1280, 800]) {
+            const image = await sharp(input).resize({ width: size }).jpeg({ quality: 85 }).toBuffer();
+            assert.deepEqual((await prepare(image.toString('base64'))).marks, ['BYBBY'], 'User CRANE split-screen capture');
+        }
+    }
     console.log('wordlePixels: both standard palettes, JPEG scaling, empty board, partial reveal and missing-row rejection passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });
