@@ -72,6 +72,26 @@ async function main() {
         const prompt = await promptFor(context);
         for (const favorite of favorites) assert(prompt.includes(`favorite_${favorite}: Stored ${favorite} preference`));
     }
+    // Regression: profile evidence must survive the small production context
+    // window, even after a large unrelated tool report and a false denial.
+    const oldWindow = process.env.OLLAMA_NUM_CTX;
+    process.env.OLLAMA_NUM_CTX = '4096';
+    for (const userInput of ['What all do you remember about me?', 'What do you remember about me?', 'What is my favorite food?']) {
+        const context = await retrieve(userInput);
+        const prompt = await buildContext({ mode: 'casual', intent: { intent: 'conversation' },
+            userInput, history: [{ role: 'assistant', content: 'I have no saved memories.' }],
+            workingContext: {}, toolResult: { needsTool: false },
+            preprocessed: { relevantMemory: context },
+            responseEvidence: { at: Date.now(), report: 'unrelated fantasy report '.repeat(3000) }
+        });
+        assert(prompt.includes('favorite_food: Stored food preference'), userInput);
+        assert(prompt.includes('Supabase-backed long-term records'));
+        require('../src/models/providers/ollama').buildRequestBody([
+            { role: 'system', content: prompt }, { role: 'user', content: userInput }
+        ], { maxTokens: 500 });
+    }
+    if (oldWindow === undefined) delete process.env.OLLAMA_NUM_CTX;
+    else process.env.OLLAMA_NUM_CTX = oldWindow;
     const ordinary = await retrieve('Tell me a joke');
     assert.equal(ordinary.profileCoverage, null);
     assert(ordinary.personal.length <= 8);
