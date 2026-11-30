@@ -1,4 +1,4 @@
-const { parseVisualWordle } = require('../../../shared/visualWordleIntent');
+const { parseVisualWordle, parseWordleRejection } = require('../../../shared/visualWordleIntent');
 const state = require('../planner/state');
 const { isScreenRequest } = require('../../../shared/screenIntent');
 
@@ -23,7 +23,7 @@ async function resolve(text, { sessionId, interaction, screens }, dependencies =
     const focus = scope.taskFocus?.connectionId === interaction.connectionId && Date.now() - scope.taskFocus.at < 30 * 60 * 1000 ? scope.taskFocus : null;
     const active = scope.visualWordle?.connectionId === interaction.connectionId;
     const task = dependencies.task || 'wordle';
-    let intent = dependencies.intent || parseVisualWordle(text);
+    let intent = dependencies.intent || (active && parseWordleRejection(text)) || parseVisualWordle(text);
     if (!dependencies.intent && intent?.action === 'read' && !active) intent = null;
     if (intent?.action === 'stop' && !active && !focus && !/wordle/i.test(text)) {
         if (dependencies.intent) return { task, action: 'clarify', reply: 'There is no active Wordle game to stop.' };
@@ -33,11 +33,11 @@ async function resolve(text, { sessionId, interaction, screens }, dependencies =
         const complete = dependencies.complete || require('../models/providers/ollama').complete;
         try {
             const raw = await complete([
-                { role: 'system', content: `Classify the user's CURRENT task request, not quoted examples. You interpret intent only; you cannot execute tools. Return JSON with action (start, read, stop, discuss, other, clarify), target (default, current, other, numbered), monitor (integer 0-16). start means explicitly play/replay Wordle. read means the player submitted a word or asks to check/continue the visible board. stop means cancel/pause this game. discuss is a question about Wordle without requesting capture/play. Unrelated tasks, code changes, hypothetical examples, or negated requests are other. Ambiguity is clarify. "another game" refers to Wordle only when context names Wordle. Never infer a numbered monitor not stated by the user. Context: ${JSON.stringify({ task: focus || active ? 'wordle' : null, active: Boolean(active) })}` },
+                { role: 'system', content: `Classify the user's CURRENT task request, not quoted examples. You interpret intent only; you cannot execute tools. Return JSON with action (start, read, reject, stop, discuss, other, clarify), target (default, current, other, numbered), monitor (integer 0-16). start means explicitly play/replay Wordle. read means the player submitted a word or asks to check/continue the visible board. reject means the game refused an invalid word, not a completed guess. stop means cancel/pause this game. discuss is a question about Wordle without requesting capture/play. Unrelated tasks, code changes, hypothetical examples, or negated requests are other. Ambiguity is clarify. "another game" refers to Wordle only when context names Wordle. Never infer a numbered monitor not stated by the user. Context: ${JSON.stringify({ task: focus || active ? 'wordle' : null, active: Boolean(active) })}` },
                 { role: 'user', content: text },
-            ], { model: process.env.OLLAMA_MODEL_GENERAL || process.env.OLLAMA_MODEL || 'qwen3.5:4b', think: false, temperature: 0, maxTokens: 160, timeoutMs: 20000, format: { type: 'object', additionalProperties: false, required: ['action', 'target', 'monitor'], properties: { action: { enum: ['start', 'read', 'stop', 'discuss', 'other', 'clarify'] }, target: { enum: ['default', 'current', 'other', 'numbered'] }, monitor: { type: 'integer', minimum: 0, maximum: 16 } } } });
+            ], { model: process.env.OLLAMA_MODEL_GENERAL || process.env.OLLAMA_MODEL || 'qwen3.5:4b', think: false, temperature: 0, maxTokens: 160, timeoutMs: 20000, format: { type: 'object', additionalProperties: false, required: ['action', 'target', 'monitor'], properties: { action: { enum: ['start', 'read', 'reject', 'stop', 'discuss', 'other', 'clarify'] }, target: { enum: ['default', 'current', 'other', 'numbered'] }, monitor: { type: 'integer', minimum: 0, maximum: 16 } } } });
             const value = JSON.parse(raw);
-            if (!['start', 'read', 'stop', 'discuss', 'other', 'clarify'].includes(value.action) || !['default', 'current', 'other', 'numbered'].includes(value.target)) throw new Error('Invalid task interpretation');
+            if (!['start', 'read', 'reject', 'stop', 'discuss', 'other', 'clarify'].includes(value.action) || !['default', 'current', 'other', 'numbered'].includes(value.target)) throw new Error('Invalid task interpretation');
             if (value.action === 'other' || value.action === 'discuss') return { task: 'wordle', action: 'discuss' };
             if ((value.action === 'read' || value.action === 'stop') && !active && !focus) value.action = 'clarify';
             intent = { action: value.action, ...targetFromText(text) };
@@ -47,6 +47,7 @@ async function resolve(text, { sessionId, interaction, screens }, dependencies =
     const reply = message => ({ task, action: 'clarify', reply: message });
     if (intent.ambiguous) return reply('Which single monitor should I use?');
     if (intent.action === 'clarify') return reply('Do you want to start another Wordle, check the current board, or stop playing?');
+    if (intent.action === 'reject') return active ? { task: 'wordle', action: 'reject' } : reply('There is no active visual Wordle game to update.');
     if (intent.action === 'stop') return { task: 'wordle', action: 'stop' };
     if (!interaction.client?.capabilities?.screenshot?.supported) return reply(task === 'screen' ? 'This client does not support screen capture.' : 'Visual Wordle needs the Electron client. For manual feedback, use an explicit “Wordle:” command.');
     const permission = task === 'screen' ? { allowed: true } : (dependencies.permission || (() => require('../permissions/permissionManager').check('puzzleHelper')))();

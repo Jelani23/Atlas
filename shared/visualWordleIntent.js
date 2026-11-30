@@ -15,4 +15,13 @@ function isActiveGameFollowup(text) {
         .replace(/^(?:(?:alright|okay|ok|well|so|yes)[, ]+)+/i, '');
     return /^(?:i (?:put|typed|entered) (?:it|that|that word) in|look|next guess|what(?:'s| is) (?:your next guess|the final verdict)|(?:check|finish|continue) (?:it|the game|wordle)(?: on (?:my |the )?(?:other |this )?(?:monitor|screen)(?: \d+)?)?)$/i.test(value);
 }
-module.exports = { parseVisualWordle, isActiveGameFollowup };
+// Only direct rejection reports, not questions, hypotheticals or code requests.
+function parseWordleRejection(text) {
+    const value = String(text).trim().replace(/[’]/g, "'").replace(/[.!]+$/, '')
+        .replace(/^(?:(?:alright|okay|ok|well|so)[, ]+)+/i, '')
+        .replace(/[,;]?\s+(?:please )?try (?:something else|another(?: word)?|a different word)$/i, '');
+    const match = value.match(/^(it|that|that word|the word|your guess|[a-z]{5}) (?:(?:is|was) (?:(?:an? )?invalid(?: word)?|not valid|not (?:a )?word|not accepted|not in (?:the )?(?:word list|dictionary))|(?:isn't|wasn't) (?:a )?(?:valid(?: word)?|word|accepted))$/i);
+    if (!match) return null;
+    return { action: 'reject', guess: /^(?:it|that|that word|the word|your guess)$/i.test(match[1]) ? '' : match[1].toUpperCase() };
+}
+module.exports = { parseVisualWordle, isActiveGameFollowup, parseWordleRejection };

@@ -4,7 +4,7 @@ const { isScreenRequest } = require('../../../shared/screenIntent');
 const { parseVisualWordle } = require('../../../shared/visualWordleIntent');
 const KINDS = ['chat', 'request', 'clarify'];
 const DOMAINS = ['general', 'screen', 'wordle', 'tools', 'devices', 'fantasyFacts'];
-const ACTIONS = ['none', 'inspect', 'start', 'read', 'stop', 'execute'];
+const ACTIONS = ['none', 'inspect', 'start', 'read', 'reject', 'stop', 'execute'];
 const schema = { type: 'object', additionalProperties: false, required: ['wholeMessage', 'clauses'], properties: {
     wholeMessage: { type: 'boolean' },
     clauses: { type: 'array', minItems: 1, maxItems: 8, items: { type: 'object', additionalProperties: false,
@@ -47,6 +47,7 @@ function outputSchema(context) {
     // post-generation validation. No devices/null or all/named combination.
     return { required, anyOf: [
         branch(['chat', 'clarify', 'fantasy_roster', 'fantasy_scoring', 'fantasy_lineup_rules'], false, { type: 'null' }),
+        branch(['wordle_reject'], false, { type: 'null' }),
         branch(['tools'], false, { type: 'null' }, true),
         branch(['screen', 'wordle_start', 'wordle_read', 'wordle_stop'], true, { type: 'null' }),
         branch(['backend_host'], false, query('host')),
@@ -59,7 +60,7 @@ function decode(message, value) {
         screen: ['request','screen','inspect'], devices: ['request','devices','read'], backend_host: ['request','devices','read'],
         device_current: ['request','devices','read'], device_all: ['request','devices','read'], device_named: ['request','devices','read'],
         fantasy_roster: ['request','fantasyFacts','read'], fantasy_scoring: ['request','fantasyFacts','read'], fantasy_lineup_rules: ['request','fantasyFacts','read'],
-        wordle_start: ['request','wordle','start'], wordle_read: ['request','wordle','read'], wordle_stop: ['request','wordle','stop'] };
+        wordle_reject: ['request','wordle','reject'], wordle_start: ['request','wordle','start'], wordle_read: ['request','wordle','read'], wordle_stop: ['request','wordle','stop'] };
     const route = routes[value.route];
     if (!route) throw new Error('Invalid route');
     const [kind, domain, action] = route;
@@ -84,7 +85,7 @@ function validate(message, value) {
         const start = message.indexOf(clause.text, cursor);
         if (start < 0 || message.slice(cursor, start).trim()) throw new Error('Interpretation omitted or changed source text');
         cursor = start + clause.text.length;
-        const allowed = { general: [], screen: ['inspect'], wordle: ['start', 'read', 'stop'], tools: ['execute'], devices: ['read'], fantasyFacts: ['read'] };
+        const allowed = { general: [], screen: ['inspect'], wordle: ['start', 'read', 'reject', 'stop'], tools: ['execute'], devices: ['read'], fantasyFacts: ['read'] };
         if (clause.domain === 'fantasyFacts' && !['roster','scoring','lineup'].includes(clause.factView)) throw new Error('Invalid fantasy fact view');
         if (clause.kind === 'request' && !allowed[clause.domain].includes(clause.action)) throw new Error('Invalid task action');
         if (clause.kind === 'chat' && (clause.action !== 'none' || clause.domain !== 'general')) throw new Error('Chat cannot propose execution');
@@ -130,6 +131,7 @@ async function interpret(message, context = {}, dependencies = {}) {
     const factView = require('../response/fantasyFacts').explicitView(message);
     if (factView) return { ...decide(message, { clauses: [{ text: message, kind: 'request', domain: 'fantasyFacts', action: 'read', confidence: 1, factView }] }), source: 'explicit', elapsedMs: Date.now() - started };
     const fast = (domain, action, kind = 'request') => ({ ...decide(message, { clauses: [{ text: message, kind, domain, action, confidence: 1 }] }), source: 'explicit', elapsedMs: Date.now() - started });
+    if (context.activeTask === 'wordle' && require('../../../shared/visualWordleIntent').parseWordleRejection(message)) return fast('wordle', 'reject');
     if (context.activeTask === 'wordle' && require('../../../shared/visualWordleIntent').isActiveGameFollowup(message)) return fast('wordle', 'read');
     // Only direct observations use the fast path. Questions about the basis of
     // an earlier answer need semantic interpretation, not another screenshot.

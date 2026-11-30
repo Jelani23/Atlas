@@ -16,6 +16,7 @@ ROUTES:
 For device queries: topic status for identity/connectivity; capabilities for permissions or supported features; microphone for microphone support (not a real audio test); displays for monitor inventory; details for full metadata. Observing visible content uses screen instead.
 - wordle_start: start/replay Wordle. Another round can refer to the recent game.
 - wordle_read: submitted guess, ready tiles, or requested next turn/board check in an active game.
+- wordle_reject: the game refused a guess as invalid or not in its dictionary in an active game. This is not a submitted row or a board check.
 - wordle_stop: stop/pause the game. A win, thanks, or not having entered the guess = chat.
 - clarify: only genuinely unresolved intent/subject or requests spanning different execution domains (screen capture AND web search). Unknown facts or unfamiliar phrasing are not themselves ambiguity.
 

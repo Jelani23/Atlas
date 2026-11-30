@@ -1,4 +1,4 @@
-const { parseVisualWordle } = require('../../../shared/visualWordleIntent');
+const { parseVisualWordle, parseWordleRejection } = require('../../../shared/visualWordleIntent');
 const wordle = require('./wordle');
 const vocabulary = require('./wordleVocabulary');
 const store = require('./wordleStore');
@@ -127,7 +127,7 @@ function suggest(game) {
 
 async function handle(text, { scope, capture, interaction, requestId, taskIntent, isCancelled = () => false }, dependencies = {}) {
     scope.taskResult = null;
-    const intent = taskIntent === undefined ? parseVisualWordle(text) : taskIntent;
+    const intent = taskIntent === undefined ? (scope.visualWordle && parseWordleRejection(text)) || parseVisualWordle(text) : taskIntent;
     if (intent?.task && intent.task !== 'wordle') return null;
     if (intent?.action === 'discuss') return null;
     if (intent?.action === 'clarify') return intent.reply;
@@ -143,6 +143,27 @@ async function handle(text, { scope, capture, interaction, requestId, taskIntent
     }
     const permission = (dependencies.permission || (() => require('../permissions/permissionManager').check('puzzleHelper')))();
     if (!permission.allowed || permission.requiresApproval) return 'The puzzle helper is unavailable under the current tool permissions.';
+    if (intent.action === 'reject') {
+        if (scope.puzzleBusy) return 'I am still reading the previous Wordle turn.';
+        if (scope.closed || isCancelled()) return '';
+        const pending = scope.puzzleConversation?.pendingGuess;
+        const named = parseWordleRejection(text)?.guess;
+        if (!pending || (named && named !== pending)) return 'Which pending word did the game refuse?';
+        const game = structuredClone(scope.puzzleState?.wordle);
+        if (!game) return 'Read the board first so I can keep its clues.';
+        game.rejectedCandidates ||= [];
+        if (game.rejectedCandidates.length >= 32 && !game.rejectedCandidates.includes(pending))
+            return 'There have been many rejected words. We may need a different word list for this version of the game.';
+        if (!game.rejectedCandidates.includes(pending)) game.rejectedCandidates.push(pending);
+        const guess = (dependencies.suggest || suggest)(game);
+        if (scope.closed || isCancelled()) return '';
+        scope.puzzleState = { ...scope.puzzleState, wordle: game };
+        scope.puzzleConversation = { ...scope.puzzleConversation, pendingGuess: guess, partial: null };
+        (dependencies.checkpoint || store.checkpoint)(scope);
+        if (guess && !scope.wordleStorageError) scope.taskResult = { task: 'wordle', status: 'suggestion', guess, turns: game.rows.length, first: false };
+        return `I'll exclude **${pending}**. ` + (guess ? `Try **${guess}** instead.` : 'No other word in my vocabulary fits the saved clues.')
+            + (scope.wordleStorageError ? '\n' + scope.wordleStorageError : '');
+    }
     if (!capture) return 'Start visual Wordle from the Electron client with the game visible, for example “start Wordle on monitor 2”.';
     if (intent.action !== 'start' && capture.displayId !== session.displayId) return 'The capture came from a different monitor. Say “start Wordle” on the game monitor to reconnect.';
     if (scope.puzzleBusy) return 'I am still reading the previous Wordle turn.';
