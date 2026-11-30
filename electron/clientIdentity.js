@@ -27,6 +27,7 @@ function loadClientIdentity(directory, { platform = process.platform, env = proc
             audioPlayback: { supported: true, permission: 'not-required' },
             microphone: { supported: true, permission: 'unknown' },
             screenshot: { supported: true, permission: 'prompt' },
+            remoteScreenshot: { supported: true, permission: 'not-required' },
             camera: { supported: false, permission: 'unknown' },
         },
     };

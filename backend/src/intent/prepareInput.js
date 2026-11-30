@@ -41,6 +41,13 @@ async function prepare(text, { sessionId, interaction, screens }, dependencies =
     const screen = clause.domain === 'screen' ? parseScreenRequest(clause.text) : null;
     const literalTarget = tasks.targetFromText(clause.text);
     const semanticTarget = clause.target;
+    const deviceTarget = require('../../../shared/screenDeviceTarget').screenDeviceTarget(text);
+    if (clause.domain === 'screen' && deviceTarget) {
+        if (deviceTarget.ambiguous || literalTarget.ambiguous) return { task: 'input', action: 'clarify', reply: 'Which single device and monitor should I capture?', interpretation: metadata };
+        return { task: 'screen', action: 'inspect', remoteDevice: deviceTarget.name,
+            captureTarget: { monitor: literalTarget.monitor ?? (semanticTarget?.relative === 'numbered' ? semanticTarget.monitor : null),
+                relative: literalTarget.relative || (['current', 'other'].includes(semanticTarget?.relative) ? semanticTarget.relative : 'current') }, interpretation: metadata };
+    }
     // Literal conflicting targets must never be silently overridden by a model.
     // The proposal selects a registered display only; resolve still enforces
     // client identity, inventory bounds and existing tool permissions.

@@ -10,6 +10,7 @@ function createClientSession(registry, transport, { now = Date.now } = {}) {
     const taskReceipts = new Map();
     let closed = false;
     let preparation;
+    let generation = 0;
     return {
         connectionId,
         close() { preparation?.abort(); closed = true; transcripts.clear(); taskReceipts.clear(); registry.disconnect(connectionId); },
@@ -19,8 +20,11 @@ function createClientSession(registry, transport, { now = Date.now } = {}) {
             if (method === 'registerClient') return registry.register(connectionId, args[0]);
             if (method === 'getClientDevice') return registry.snapshot(connectionId);
             if (method === 'listDevices') return registry.listDevices(connectionId, normalizeScreens(args[0], now()));
-            if (method === 'interrupt') { preparation?.abort(); taskReceipts.clear(); }
+            if (method === 'captureResult') return registry.receiveCapture(connectionId, args[0], args[1]);
+            if (method === 'interrupt') { generation++; registry.cancelCaptures(connectionId); preparation?.abort(); taskReceipts.clear(); }
             if (method === 'prepareTask') {
+                generation++;
+                registry.cancelCaptures(connectionId);
                 preparation?.abort();
                 const controller = preparation = new AbortController();
                 taskReceipts.clear();
@@ -55,10 +59,20 @@ function createClientSession(registry, transport, { now = Date.now } = {}) {
                     interaction = receipt.interaction;
                 }
                 const screens = normalizeScreens(args[1]?.screens, now());
-                const screenCapture = validateCapture(args[1]?.screenCapture, screens, now());
+                let screenCapture = validateCapture(args[1]?.screenCapture, screens, now());
                 if (taskIntent?.displayId && screenCapture?.displayId !== taskIntent.displayId) throw new Error('Wordle capture does not match the requested monitor');
                 const unavailable = args[1]?.requestedMonitorUnavailable;
                 let screenRequestError;
+                if (taskIntent?.task === 'screen' && taskIntent.remoteDevice) {
+                    if (screenCapture) throw new Error('A named-device request cannot substitute a local screenshot.');
+                    const sessionId = atlas.sessionId;
+                    const captureGeneration = generation;
+                    try {
+                        const remote = await registry.requestCapture(connectionId, taskIntent.remoteDevice, taskIntent.captureTarget);
+                        screenCapture = remote.capture;
+                    } catch (error) { screenRequestError = `I couldn't capture ${taskIntent.remoteDevice}: ${error.message}`; }
+                    if (closed || atlas.sessionId !== sessionId || captureGeneration !== generation) throw new Error('Conversation or request changed during screenshot capture.');
+                }
                 if (args[1]?.requestedOtherMonitorIssue === true) {
                     if (!screens || screenCapture || unavailable !== undefined || screens.displays.length === 2) throw new Error('Invalid other-monitor report');
                     const count = screens.displays.length;
@@ -71,7 +85,7 @@ function createClientSession(registry, transport, { now = Date.now } = {}) {
                     const count = screens.displays.length;
                     screenRequestError = `I can't look at monitor ${unavailable} because this device ${count === 0 ? 'has no connected screens' : `only has ${count} connected screen${count === 1 ? '' : 's'}`}.${count > 0 ? ` Available monitor${count === 1 ? '' : 's'}: ${count === 1 ? '1' : `1 through ${count}`}.` : ''}`;
                 }
-                if (screenCapture && !interaction.client?.capabilities.screenshot.supported) throw new Error('This client has not registered screenshot support');
+                if (screenCapture && !taskIntent?.remoteDevice && !interaction.client?.capabilities.screenshot.supported) throw new Error('This client has not registered screenshot support');
                 // Read at execution time, not interpretation time: another device
                 // may have disconnected while the parser was working.
                 const deviceInventory = taskIntent?.task === 'devices' && interaction.client

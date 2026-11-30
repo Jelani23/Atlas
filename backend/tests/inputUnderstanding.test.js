@@ -54,7 +54,7 @@ const context = { sessionId: 'input-test', interaction: { connectionId: 'client'
         return { task: 'input', action: 'chat' };
     };
     const client = require('../src/devices/clientSession').createClientSession({
-        connect: () => 'client', snapshot: () => context.interaction, disconnect() {},
+        connect: () => 'client', snapshot: () => context.interaction, disconnect() {}, cancelCaptures() {},
     }, {});
     try {
         const pending = client.dispatch('prepareTask', ['hello', null], { sessionId: context.sessionId });

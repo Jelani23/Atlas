@@ -56,6 +56,7 @@ function connectAtlas() {
     sendStatusToRenderer('connecting');
     
     ws = new WebSocket(BACKEND_WS_URL);
+    const connectedSocket = ws;
 
     ws.on('open', () => {
         console.log('[Electron] Connected to Atlas backend.');
@@ -72,6 +73,17 @@ function connectAtlas() {
 
     ws.on('message', (data) => {
         const msg = JSON.parse(data.toString());
+        if (msg.type === 'atlas.capture_request') {
+            // Main-process only: never forward capture commands or pixels to
+            // another renderer. Reply on the same socket that requested them.
+            require('./remoteCapture').captureRemote(msg.payload, { screenAwareness, window: mainWindow })
+                .catch(error => ({ error: error.message }))
+                .then(result => {
+                    if (ws === connectedSocket && connectedSocket.readyState === WebSocket.OPEN)
+                        callAtlas('captureResult', [msg.payload.requestId, result]).catch(error => console.warn('[ScreenCapture]', error.message));
+                });
+            return;
+        }
         
         // Resolve RPC promises
         if (msg.id && pendingRpcs.has(msg.id)) {
@@ -194,7 +206,9 @@ ipcMain.handle('atlas:sendMessage', async (_event, text, options = {}) => {
     const wordleIntent = prepared.intent;
     const wordleCapture = Boolean(wordleIntent?.displayId);
     try {
-        if (wordleCapture) {
+        if (wordleIntent?.remoteDevice || wordleIntent?.action === 'clarify') {
+            // Backend routes named devices; a clarification must not capture.
+        } else if (wordleCapture) {
             capture = await screenAwareness.capture(mainWindow, wordleIntent.displayId);
         } else if (options.screenDisplayId !== undefined || isScreenRequest(text)) {
             capture = await screenAwareness.capture(mainWindow, options.screenDisplayId, { requested: options.screenDisplayId === undefined && isScreenRequest(text), text });

@@ -62,4 +62,4 @@ function normalize(inventory, query = defaultQuery) {
     if (!inventory) return envelope({ task: 'devices', status: 'unknown', display: 'I couldn’t read the device inventory. Try again from a connected Atlas client.' });
     return envelope({ task: 'devices', status: 'success', data: { inventory, query }, display: render(inventory, query), metadata: { observedAt: inventory.observedAt } });
 }
-module.exports = { render, normalize };
+module.exports = { render, normalize, selectDevices };

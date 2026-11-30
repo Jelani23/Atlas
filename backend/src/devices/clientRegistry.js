@@ -1,5 +1,5 @@
 const { randomUUID } = require('node:crypto');
-const CAPABILITIES = ['textInput', 'audioPlayback', 'microphone', 'screenshot', 'camera'];
+const CAPABILITIES = ['textInput', 'audioPlayback', 'microphone', 'screenshot', 'camera', 'remoteScreenshot'];
 const oneOf = (value, choices, field) => {
     if (!choices.includes(value)) throw new Error(`Invalid client ${field}`);
     return value;
@@ -35,7 +35,11 @@ function createClientRegistry({ store = null, now = Date.now } = {}) {
         return [client.deviceId, { client, lastSeen: value.lastSeen, screens }];
     }));
     const persist = () => store?.save([...devices.values()]);
-    return {
+    const captureBroker = require('./captureBroker').createCaptureBroker(connections, id => registry.inventory(id));
+    const registry = {
+        requestCapture: (...args) => captureBroker.request(...args),
+        receiveCapture: (...args) => captureBroker.receive(...args),
+        cancelCaptures: id => captureBroker.cancel(id),
         connect(transport) {
             const connectionId = randomUUID();
             connections.set(connectionId, { transport, client: null });
@@ -70,6 +74,7 @@ function createClientRegistry({ store = null, now = Date.now } = {}) {
             })) };
         },
         disconnect(connectionId) {
+            captureBroker.cancel(connectionId);
             const client = connections.get(connectionId)?.client;
             if (client) devices.get(client.deviceId).lastSeen = now();
             connections.delete(connectionId);
@@ -91,5 +96,6 @@ function createClientRegistry({ store = null, now = Date.now } = {}) {
             return { ok: true, connectionId: interaction.connectionId, transport: entry.transport };
         },
     };
+    return registry;
 }
 module.exports = { normalizeClient, createClientRegistry };

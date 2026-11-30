@@ -40,7 +40,7 @@ const result = action => ({ complete: async () => JSON.stringify({ action, targe
     assert.equal(await build(request, { complete: async () => { throw new Error('offline'); } }), 'safe');
 
     // Receipt is bound to message, connection, session and a single use.
-    const registry = { connect: () => 'client', snapshot: () => interaction, disconnect() {} };
+    const registry = { connect: () => 'client', snapshot: () => interaction, disconnect() {}, cancelCaptures() {} };
     const client = createClientSession(registry, {});
     const atlas = { sessionId: 'receipt-test', sendMessage: async (_text, _interaction, attachments) => attachments };
     const prepared = await client.dispatch('prepareTask', ['Start Wordle on monitor 2', screens], atlas);

@@ -3,13 +3,13 @@ function parseScreenRequest(text) {
     let value = String(text).trim().replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ')
         .replace(/^(?:(?:um|uh|alright|all right|okay|ok|so|well|then|now|and)[,!]?\s+)+/i, '')
         .replace(/[?.!]+$/g, '').trim();
-    const target = '(?:(?:my|the|this)\\s+)?(?:(?:other|first|second|third|fourth)\\s+)?(?:screen|monitor|display)(?:\\s+(?:number\\s+)?(?:[0-9]+|one|two|three|four|five|six|seven|eight|nine|ten))?';
+    const target = "(?:(?:my|the|this)\\s+)?(?:(?:windows(?:\\s+pc)?|pc|macbook|mac|macos)(?:'s)?\\s+)?(?:(?:other|first|second|third|fourth)\\s+)?(?:screen|monitor|display)(?:\\s+(?:number\\s+)?(?:[0-9]+|one|two|three|four|five|six|seven|eight|nine|ten))?";
     const prefix = "(?:(?:hey\\s+)?alice[,!]?\\s+)?(?:please\\s+)?(?:(?:can|could|would|will) you\\s+)?(?:please\\s+)?";
     const action = `(?:describe|look at|check|check out|inspect|analyze|analyse|view|show me) ${target}`;
-    const question = `(?:(?:tell me|show me) )?what(?:'s| is| do you see) (?:currently )?(?:(?:going on|happening|visible|displayed|showing|shown) )?(?:on|in) ${target}`;
+    const question = `(?:(?:tell me|show me|see) )?what(?:'s| is| do you see) (?:currently )?(?:(?:going on|happening|visible|displayed|showing|shown) )?(?:on|in) ${target}`;
     const screenshot = `(?:take|capture|grab) (?:a |an |another |a new |a fresh )?screenshot(?: (?:of|on) ${target})?`;
     const followup = `what about (?:on |in )?${target}`;
-    const suffix = `(?: (?:on|of) ${target})?(?: (?:for me|please|right now|now|then))*`;
+    const suffix = `(?: (?:on|of) (?:my |the )?(?:windows(?: pc)?|pc|macbook|mac|macos))?(?: (?:on|of) ${target})?(?: (?:for me|please|right now|now|then))*`;
     const request = new RegExp(`^${prefix}(?:${action}|${question}|${screenshot}|${followup})${suffix}$`, 'i');
     if (!request.test(value)) {
         // A conversational statement may precede an explicit final request.

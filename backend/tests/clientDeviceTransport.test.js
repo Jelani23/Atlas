@@ -19,6 +19,10 @@ class AtlasFixture extends EventEmitter {
         await new Promise(resolve => setImmediate(resolve));
         assert.equal(getInteraction(), interaction);
         if (text === 'sync test') this.emit('atlas.chat_message', { id: attachments.clientMessageId, role: 'user', text, sessionId: 'shared' });
+        if (text === "What's happening on my PC's monitor?") {
+            assert.equal(interaction.client.os,'macos');
+            assert.equal(attachments.screenCapture.sourceDeviceName,'Windows PC');
+        }
         return { reply: interaction.client?.displayName || 'unknown', interaction };
     }
     async transcribeAudio() { return { ok: true, text: 'device?' }; }
@@ -52,7 +56,7 @@ async function rpc(ws, method, args = []) {
     return message.result;
 }
 function registration(name, os, digit) {
-    return { schemaVersion: 1, deviceId: `${digit.repeat(8)}-${digit.repeat(4)}-${digit.repeat(4)}-${digit.repeat(4)}-${digit.repeat(12)}`, displayName: name, os, deviceKind: 'laptop', clientType: 'electron' };
+    return { schemaVersion: 1, deviceId: `${digit.repeat(8)}-${digit.repeat(4)}-${digit.repeat(4)}-${digit.repeat(4)}-${digit.repeat(12)}`, displayName: name, os, deviceKind: 'laptop', clientType: 'electron', capabilities:{screenshot:{supported:true},remoteScreenshot:{supported:true}} };
 }
 async function main() {
     const sockets = [];
@@ -63,6 +67,17 @@ async function main() {
         const pcDevice = await rpc(pc, 'registerClient', [registration('Windows PC', 'windows', 'a')]);
         await rpc(mac, 'registerClient', [registration('MacBook', 'macos', 'b')]);
         const screens = { observedAt: Date.now(), permission: 'unknown', displays: [{ id: '1', label: 'Desk monitor', width: 1920, height: 1080, scaleFactor: 1, rotation: 0, primary: true }] };
+        let captureReply;
+        const handleCapture = raw => {
+            const msg=JSON.parse(raw);
+            if(msg.type==='atlas.capture_request') captureReply=rpc(pc,'captureResult',[msg.payload.requestId,{screens,capture:{mimeType:'image/jpeg',data:Buffer.from([255,216,255,0]).toString('base64'),width:100,height:100,displayId:'1',capturedAt:Date.now()}}]);
+        };
+        pc.on('message',handleCapture);
+        const remoteText="What's happening on my PC's monitor?";
+        const prepared=await rpc(mac,'prepareTask',[remoteText,screens]);
+        assert.equal((await rpc(mac,'sendMessage',[remoteText,{taskReceipt:prepared.taskReceipt,screens}])).reply,'MacBook');
+        await captureReply;
+        pc.off('message',handleCapture);
         const inventory = await rpc(pc, 'listDevices', [screens]);
         assert.equal(inventory.devices.length, 2);
         assert(inventory.devices.every(device => device.online));

@@ -70,7 +70,7 @@ wss.on('connection', (ws) => {
             id = msg.id;
             const { method, args = [] } = msg;
             let result;
-            if (['registerClient', 'getClientDevice', 'listDevices', 'prepareTask', 'sendMessage', 'transcribeAudio'].includes(method)) {
+            if (['registerClient', 'getClientDevice', 'listDevices', 'prepareTask', 'sendMessage', 'transcribeAudio', 'captureResult'].includes(method)) {
                 result = await clientSession.dispatch(method, args, atlas);
             }
             else if (method === 'getState') result = atlas.getState();
@@ -105,7 +105,7 @@ wss.on('connection', (ws) => {
                 result = { ok: true };
             }
             else if (method === 'interrupt') {
-                atlas.interrupt();
+                await clientSession.dispatch(method, args, atlas, () => atlas.interrupt());
                 result = { ok: true };
             }
             else throw new Error('Unknown RPC method');

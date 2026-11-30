@@ -1,5 +1,19 @@
 # Phase 2 — Screen and monitor awareness
 
+## Cross-device capture and vision-budget update
+
+Explicit PC/Mac observation requests now route to that connected Electron client, including requests made from the other device. “My screen” continues to use the submitting client. PC/Windows and Mac/MacBook aliases are supported; ambiguous matches, offline targets and old clients fail clearly. Relative monitor selection on a named device uses that device's Atlas window. A single monitor is valid; “other” or out-of-range monitor numbers are rejected.
+
+The backend holds a single-use task receipt, sends a private capture request to the target socket, and accepts a response only from that connection with the matching request ID. The target main process enumerates displays and checks OS permission. The backend validates returned pixels, inventory and selected display; it keeps the requesting device identity separate from screenshot-source identity. Pixels are not broadcast to other clients or saved in chat. Disconnects, timeouts and superseded requests cancel the pending operation. This reuses the existing trusted host/client connection model; device IDs are not authentication credentials. No background watching or keyboard control is added.
+
+Screen analysis uses compact character/response instructions and an 8192-token vision context by default (`OLLAMA_VISION_NUM_CTX` overrides it). Ordinary chat retains its existing context setting. This fixes the reported screenshot overflow at a 4096-token text setting without discarding image evidence.
+
+Deployment: update and restart both Electron clients and the Windows backend. Keep both clients open for cross-device requests. On macOS, grant the running Atlas/Electron application Screen & System Audio Recording permission in System Settings → Privacy & Security, then fully quit and reopen the client. macOS consent cannot be enabled by the Windows host. Try “What's happening on my screen?” locally first, then “What's happening on my PC's monitor?” from Mac and “What's happening on my Mac's screen?” from PC.
+
+Validation includes actual WebSocket request/response tests, Electron main-process fixtures, two-way capture routing, single-display selection, denial, wrong-source/replayed responses, disconnection, and existing Wordle/chat regressions. A synthetic screenshot was interpreted by real local Qwen successfully with ordinary chat configured at 4096 tokens. Physical macOS capture still requires user verification; the Windows environment cannot establish Mac permission or capture success.
+
+The historical implementation notes below predate cross-device capture; their origin-only limitation is superseded by the explicit named-device path above.
+
 ## Implemented behavior
 
 The local Electron client inventories its connected monitors for each text/voice submission. Alice receives display names/IDs, logical dimensions, scale factors, rotation, primary display, and the display containing Alice's window. This does not identify the user's gaze or another application's focused window. Metadata is a per-interaction snapshot, not backend-host monitor data or durable memory.

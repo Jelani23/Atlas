@@ -250,7 +250,7 @@ async function handleSessionMessage(userInput, { memory, mode, sessionId, taskId
                 // anchor a fresh screenshot answer to the previous monitor.
                 const context = personalityEngine.getSystemPrompt(
                     mode === 'auto' ? personalityEngine.DEFAULT_MODE : mode,
-                    undefined, null, agent.profile, { userInput, history: [] }
+                    undefined, null, agent.profile, { userInput, history: [], compact: true }
                 );
                 reply = await require('../devices/screenAnalysis').analyzeScreen({
                     capture: screenCapture, prompt: userInput, context, requestId,

@@ -87,6 +87,13 @@ async function exercise(role) {
         await ipc.get('atlas:sendMessage')({}, 'Lets play wordle on my other monitor');
         assert.equal(captures.at(-1).id, 'monitor-two');
         assert.equal(calls.at(-1).args[1].taskReceipt, 'test-receipt');
+        const previousCaptures = captures.length;
+        socket.emit('message', JSON.stringify({ type:'atlas.capture_request', payload:{ requestId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', selector:{relative:'current'} } }));
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(captures.length,previousCaptures+1);
+        assert.equal(captures.at(-1).id,'monitor-one');
+        assert.equal(calls.at(-1).method,'captureResult');
+        assert.equal(calls.at(-1).args[0],'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa');
         app.emit('before-quit', { preventDefault() {} });
         await new Promise(resolve => setImmediate(resolve));
         assert.equal(calls.some(c => c.method === 'shutdown'), role === 'host', 'Only host shutdown may end the backend session');
