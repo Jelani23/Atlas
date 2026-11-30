@@ -28,6 +28,10 @@ function render(inventory, query = defaultQuery) {
         ? `More than one registered device matches ${plain(query.name)}. Which one do you mean: ${devices.map(d => plain(d.client.displayName)).join(', ')}?`
         : `I don’t have a registered device matching ${plain(query.name)}.`;
     if (!devices.length) return 'I don’t have any registered devices to report yet.';
+    if (query.topic === 'microphone') return devices.map(({ client, online }) => {
+        const mic = client.capabilities?.microphone;
+        return `${plain(client.displayName)} ${online ? 'reports' : 'last reported'} ${mic?.supported ? `microphone support (${permission(mic.permission)})` : 'no registered microphone support'}. I haven’t tested audio capture. ${online ? 'Try recording a short message from that device so we can check whether it reaches me.' : 'Reconnect that device before testing.'}`;
+    }).join('\n');
     if (query.scope === 'current' && query.topic === 'status') {
         const client = devices[0].client;
         return `You’re messaging me from ${plain(client.displayName)}, running ${osNames[client.os] || 'an unknown operating system'}.`;

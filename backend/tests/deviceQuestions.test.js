@@ -6,7 +6,7 @@ const { createClientSession } = require('../src/devices/clientSession');
 const { normalize, render } = require('../src/response/deviceResponse');
 const builder = require('../src/response/responseBuilder');
 const state = require('../src/planner/state');
-const clause = (text, domain = 'devices', kind = 'request') => ({ text, kind, domain, action: kind === 'chat' ? 'none' : 'read', confidence: 1, target: { relative: 'default', monitor: 0 } });
+const clause = (text, domain = 'devices', kind = 'request') => ({ text, kind, domain, action: kind === 'chat' ? 'none' : 'read', confidence: 1, target: { relative: 'default', monitor: 0 }, ...(domain === 'devices' ? { deviceQuery: { scope: 'all', topic: 'status', name: '' } } : {}) });
 const context = { sessionId: 'device-questions', interaction: { connectionId: 'pc' }, screens: null };
 async function main() {
     for (const text of ['Which devices are connected?', 'Is my MacBook online?', 'What can my computers do?', 'And what about its microphone?']) {
@@ -51,6 +51,10 @@ async function main() {
     const named = render(inventory, { scope: 'named', topic: 'capabilities', name: 'MacBook' });
     assert.match(named, /microphone \(permission not checked\)/);
     assert(!named.includes('PC'), 'Named capability questions must not repeat the whole inventory');
+    const microphone = render(inventory, { scope: 'named', topic: 'microphone', name: 'MacBook' });
+    assert.match(microphone, /MacBook reports microphone support/);
+    assert.match(microphone, /haven’t tested audio capture/);
+    assert(!microphone.includes('PC'));
     assert.match(render(inventory, { scope: 'named', topic: 'status', name: 'Phone' }), /don’t have a registered device/);
     const currentResponse = await builder.compose({ result: normalize(inventory, currentQuery) });
     assert.equal(currentResponse.display, 'You’re messaging me from PC, running Windows.');

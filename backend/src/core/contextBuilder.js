@@ -252,7 +252,8 @@ Recorded feature tracking from Supabase dev_state; entries may be outdated. Thes
     const capabilityContext = buildCapabilityContext({ userInput, history, intent, runtime: capabilityRuntime });
     if (capabilityContext) console.log(`[CapabilityContext] Included topics: ${selectTopics(userInput, history, intent).join(', ')} | ${capabilityContext.length} chars`);
 
-    const systemPrompt = personalityEngine.getSystemPrompt(mode, policy, responseStyle, agentProfile, { userInput, history });
+    const compact = require('../models/promptBudget').windowSize() <= 8192;
+    const systemPrompt = personalityEngine.getSystemPrompt(mode, policy, responseStyle, agentProfile, { userInput, history, compact });
 
     const isWebSearchResult = toolResult && toolResult.needsTool && (
         toolResult.hasWebSearch === true ||
@@ -428,14 +429,15 @@ Recorded feature tracking from Supabase dev_state; entries may be outdated. Thes
             ? `TURN RULES\n- Answer the current user message directly.${toolGuidelines}${memoryGuidelines}${conversationHistoryGuideline}${evidenceRules}` : '',
         evidenceRules || memoryGuidelines || conversationHistoryGuideline || !personalityEngine.usesConciseProfile(agentProfile, { userInput, history })
             ? personalityEngine.getReplyFocus() : '',
-        require('../response/responsePolicy').policy({ userInput, interaction }),
+        require('../response/responsePolicy').policy({ userInput, interaction, compact }),
         fantasyKnowledge
     ];
     // Preserve policy/personality first, then current verified evidence. Drop whole
     // optional sections instead of slicing JSON or silently removing guardrails.
     return require('../models/promptBudget').fitSections(sections, {
         required: [0, 3, 4, 5, 21, 23], priority: [1, 24, 14, 15, 2, 16, 17, 18, 19, 6],
-        maxTokens: Math.max(512, Math.min(6000, require('../models/promptBudget').windowSize() - 1800)),
+        maxTokens: Math.max(512, Math.min(6000, require('../models/promptBudget').windowSize() - 1800
+            - require('../models/promptBudget').tokens(userInput))),
     });
 }
 

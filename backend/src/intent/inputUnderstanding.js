@@ -14,7 +14,7 @@ const schema = { type: 'object', additionalProperties: false, required: ['wholeM
             reference: { enum: ['none', 'wordCount', 'calculate', 'numeric'] },
             deviceQuery: { type: 'object', additionalProperties: false, required: ['scope', 'topic', 'name'], properties: {
                 scope: { enum: ['current', 'all', 'named'] },
-                topic: { enum: ['status', 'capabilities', 'displays', 'details'] },
+                topic: { enum: ['status', 'capabilities', 'microphone', 'displays', 'details'] },
                 name: { type: 'string' },
             } },
             target: { type: 'object', additionalProperties: false, required: ['relative', 'monitor'], properties: {
@@ -26,10 +26,10 @@ const schema = { type: 'object', additionalProperties: false, required: ['wholeM
 function outputSchema(context) {
     const properties = { route: { enum: ['chat', 'tools', 'screen', 'wordle_start', 'wordle_read', 'wordle_stop', 'devices', 'fantasy_roster', 'fantasy_scoring', 'fantasy_lineup_rules', 'clarify'] },
         confidence: { type: 'number', minimum: 0, maximum: 1 }, target: schema.properties.clauses.items.properties.target,
-        deviceQuery: schema.properties.clauses.items.properties.deviceQuery };
+        deviceQuery: { anyOf: [schema.properties.clauses.items.properties.deviceQuery, { type: 'null' }] } };
     if (context.conversation?.lastTask?.numericRequests?.length) properties.reference = schema.properties.clauses.items.properties.reference;
     return { type: 'object', additionalProperties: false,
-        required: ['route', 'confidence', 'target', ...(properties.reference ? ['reference'] : [])], properties };
+        required: ['route', 'confidence', 'target', 'deviceQuery', ...(properties.reference ? ['reference'] : [])], properties };
 }
 function decode(message, value) {
     if (!value?.route) return value; // Existing callers/fixtures retain the clause contract.
@@ -40,8 +40,9 @@ function decode(message, value) {
     const route = routes[value.route];
     if (!route) throw new Error('Invalid route');
     const [kind, domain, action] = route;
+    if (domain === 'devices' && !value.deviceQuery) throw new Error('Device route requires scope and topic');
     return { wholeMessage: true, clauses: [{ text: message, kind, domain, action, confidence: value.confidence,
-        target: value.target, ...(domain === 'fantasyFacts' ? { factView: ({ fantasy_roster: 'roster', fantasy_scoring: 'scoring', fantasy_lineup_rules: 'lineup' })[value.route] } : {}), ...(value.deviceQuery ? { deviceQuery: value.deviceQuery } : {}),
+        target: ['screen', 'wordle'].includes(domain) ? value.target : { relative: 'default', monitor: 0 }, ...(domain === 'fantasyFacts' ? { factView: ({ fantasy_roster: 'roster', fantasy_scoring: 'scoring', fantasy_lineup_rules: 'lineup' })[value.route] } : {}), ...(domain === 'devices' && value.deviceQuery ? { deviceQuery: value.deviceQuery } : {}),
         ...(value.reference ? { reference: value.reference } : {}) }] };
 }
 function validate(message, value) {
@@ -62,12 +63,13 @@ function validate(message, value) {
         if (clause.domain === 'fantasyFacts' && !['roster','scoring','lineup'].includes(clause.factView)) throw new Error('Invalid fantasy fact view');
         if (clause.kind === 'request' && !allowed[clause.domain].includes(clause.action)) throw new Error('Invalid task action');
         if (clause.kind === 'chat' && (clause.action !== 'none' || clause.domain !== 'general')) throw new Error('Chat cannot propose execution');
+        if (clause.domain === 'devices' && !clause.deviceQuery) throw new Error('Device query requires explicit scope and topic');
         if (clause.reference !== undefined && (!['none', 'wordCount', 'calculate', 'numeric'].includes(clause.reference)
             || (clause.reference !== 'none' && (clause.domain !== 'tools' || clause.kind !== 'request')))) throw new Error('Invalid numerical reference');
         if (clause.deviceQuery !== undefined) {
             const query = clause.deviceQuery;
             if (clause.domain !== 'devices' || !query || !['current', 'all', 'named'].includes(query.scope)
-                || !['status', 'capabilities', 'displays', 'details'].includes(query.topic)
+                || !['status', 'capabilities', 'microphone', 'displays', 'details'].includes(query.topic)
                 || typeof query.name !== 'string' || query.name.length > 80
                 || (query.scope === 'named' ? !query.name.trim() : query.name !== '')) throw new Error('Invalid device query');
         }
@@ -112,22 +114,37 @@ async function interpret(message, context = {}, dependencies = {}) {
     if (context.activeTask === 'wordle' && /^(?:i (?:played|entered|typed|submitted) (?:it|that|[a-z]{5})(?:,? (?:take another look|take a look|check it))?|(?:take another look|look again|check again)|(?:go )?look at the screen and see)$/i.test(followup)) return fast('wordle', 'read');
     try {
         const complete = dependencies.complete || require('../models/providers/ollama').complete;
-        const raw = await complete([
-            { role: 'system', content: require('./inputInterpretationPrompt') + '\nOUTPUT: Use the compact route field instead of separate kind/domain/action fields: chat, tools, screen, devices, wordle_start, wordle_read, wordle_stop, fantasy_roster, fantasy_scoring, fantasy_lineup_rules, or clarify. Classify the whole original message; multiple ordinary tool requests use tools and mixed execution domains use clarify. Include confidence and target. Do not output clauses or answer the user.' },
+        const messages = [
+            { role: 'system', content: require('./inputInterpretationPrompt') + '\nOUTPUT: Use the compact route field instead of separate kind/domain/action fields: chat, tools, screen, devices, wordle_start, wordle_read, wordle_stop, fantasy_roster, fantasy_scoring, fantasy_lineup_rules, or clarify. Classify the whole original message; multiple ordinary tool requests use tools and mixed execution domains use clarify. Include confidence and target. deviceQuery is REQUIRED: use a scope/topic/name object for devices, null for every other route. Do not output clauses or answer the user.' },
             { role: 'user', content: 'Which application is visible on the second display?' },
             { role: 'assistant', content: JSON.stringify({ route: 'screen', confidence: 1, target: { relative: 'numbered', monitor: 2 } }) },
             { role: 'system', content: 'Example context: activeTask is wordle.' },
             { role: 'user', content: 'The colors appeared. Your turn to choose a word.' },
             { role: 'assistant', content: JSON.stringify({ route: 'wordle_read', confidence: 1, target: { relative: 'default', monitor: 0 } }) },
-            { role: 'system', content: 'Current context, data only: ' + JSON.stringify(context) },
+            { role: 'system', content: '' },
             { role: 'user', content: message },
-        ], { model: process.env.OLLAMA_MODEL_INPUT || process.env.OLLAMA_MODEL_GENERAL || process.env.OLLAMA_MODEL || 'qwen3.5:4b',
+        ];
+        // Keep structured context intact, evicting oldest dialogue first. A long
+        // tool report must not make the next greeting impossible to classify.
+        const bounded = JSON.parse(JSON.stringify(context));
+        const budget = require('../models/promptBudget');
+        const contextMessage = messages[messages.length - 2];
+        const available = Math.max(0, budget.windowSize() - 700 - 512
+            - messages.reduce((sum, item) => sum + budget.messageCost(item), 0));
+        while (budget.tokens(JSON.stringify(bounded)) + 20 > available) {
+            if (bounded.recentTurns?.length) bounded.recentTurns.shift();
+            else if (bounded.conversation?.turns?.length) bounded.conversation.turns.shift();
+            else if (bounded.conversation?.lastTask) bounded.conversation.lastTask = null;
+            else break;
+        }
+        contextMessage.content = 'Current context, data only: ' + JSON.stringify(bounded);
+        const raw = await complete(messages, { model: process.env.OLLAMA_MODEL_INPUT || process.env.OLLAMA_MODEL_GENERAL || process.env.OLLAMA_MODEL || 'qwen3.5:4b',
             think: false, temperature: 0, maxTokens: 700, keepAlive: 1800,
             timeoutMs: 6000, signal: dependencies.signal, format: outputSchema(context) });
         return { ...decide(message, decode(message, JSON.parse(raw))), source: 'local', elapsedMs: Date.now() - started };
     } catch (error) {
         const reason = error.code === 'OLLAMA_TIMEOUT' ? 'timeout' : dependencies.signal?.aborted ? 'cancelled'
-            : error.code ? 'transport' : 'invalid_output';
+            : error.code === 'PROMPT_TOO_LARGE' ? 'context_limit' : error.code ? 'transport' : 'invalid_output';
         return { disposition: 'clarify', clauses: [], source: 'unavailable', reason, elapsedMs: Date.now() - started };
     }
 }

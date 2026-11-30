@@ -35,7 +35,7 @@ async function prepare(text, { sessionId, interaction, screens }, dependencies =
                 : `Count the words in ${JSON.stringify(request.args[0])}`).join('; '), interpretation: metadata };
         return { task: 'input', action: 'clarify', reply: 'Which text or calculation should I check again?', interpretation: metadata };
     }
-    if (parsed.disposition === 'devices') return { task: 'devices', action: 'read', query: parsed.requests[0].deviceQuery || { scope: 'all', topic: 'status', name: '' }, interpretation: metadata };
+    if (parsed.disposition === 'devices') return { task: 'devices', action: 'read', query: parsed.requests[0].deviceQuery, interpretation: metadata };
     if (parsed.disposition === 'tools') return { task: 'input', action: 'legacy', requestText: parsed.requests.length === parsed.clauses.length ? text : parsed.requests.map(c => c.text.trim()).join('; '), interpretation: metadata };
     const clause = parsed.requests[0];
     const screen = clause.domain === 'screen' ? parseScreenRequest(clause.text) : null;
