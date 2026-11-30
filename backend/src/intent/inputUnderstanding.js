@@ -128,6 +128,8 @@ function decide(message, value) {
 async function interpret(message, context = {}, dependencies = {}) {
     if (typeof message !== 'string' || !message.trim() || message.length > 20000) throw new Error('Invalid input message');
     const started = Date.now();
+    const deviceQuery = require('./deviceRequest').parseDeviceStatus(message);
+    if (deviceQuery) return { ...decide(message, { clauses: [{ text: message, kind: 'request', domain: 'devices', action: 'read', confidence: 1, deviceQuery }] }), source: 'explicit', elapsedMs: Date.now() - started };
     const factView = require('../response/fantasyFacts').explicitView(message);
     if (factView) return { ...decide(message, { clauses: [{ text: message, kind: 'request', domain: 'fantasyFacts', action: 'read', confidence: 1, factView }] }), source: 'explicit', elapsedMs: Date.now() - started };
     const fast = (domain, action, kind = 'request') => ({ ...decide(message, { clauses: [{ text: message, kind, domain, action, confidence: 1 }] }), source: 'explicit', elapsedMs: Date.now() - started });

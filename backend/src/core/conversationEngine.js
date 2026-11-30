@@ -649,7 +649,16 @@ async function handleSessionMessage(userInput, { memory, mode, sessionId, taskId
         };
 
         try {
-            if (llmAdapter.streamComplete) {
+            if (ranWebSearch && ['search_web', 'webSearch'].includes(toolResult.toolName)) {
+                // Validate the entire search answer before any text reaches UI
+                // or speech. Previous capability denials are not search evidence.
+                const answer = await require('../response/searchResponse').build({
+                    rawResults: toolResult.searchEvidence || toolResult.toolResult, userInput, requestId,
+                    isCancelled: () => turn.superseded || sessionScope.isSessionClosed(),
+                });
+                if (turn.superseded || sessionScope.isSessionClosed()) return { reply: '', audio: null };
+                emitContent(answer);
+            } else if (llmAdapter.streamComplete) {
                 const stream = llmAdapter.streamComplete(messages, { ...reasoning, requestId });
                 for await (const chunk of stream) {
                     if (!firstTokenEmitted) {

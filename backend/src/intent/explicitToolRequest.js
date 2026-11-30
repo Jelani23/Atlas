@@ -1,7 +1,7 @@
 const { normalizeArithmeticExpression } = require('../utils/arithmeticExpression');
 // Whole-message grammars only. Never extract commands from discussion or quotes.
 function parseExplicitToolRequest(message) {
-    const text = String(message).trim().replace(/^(?:(?:okay|ok|alright|well)[, ]+)+/i, '')
+    const text = String(message).trim().replace(/^(?:(?:okay|ok|alright|well|now)[, ]+)+/i, '')
         .replace(/^let'?s test(?: out)? (?:some )?other things\.\s*/i, '')
         .replace(/^(?:please\s+)?(?:(?:can|could|would) you\s+)?(?:please\s+)?/i, '');
     const search = text.match(/^(?:search (?:the )?(?:web|internet)(?: for)?|search online(?: for)?|search up|google|look up(?: online)?|find online)\s+(.+?)[?.!]*$/i);

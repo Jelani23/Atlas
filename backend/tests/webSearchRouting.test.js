@@ -12,6 +12,8 @@ const { hasVerifiedSearchEvidence } = require('../src/utils/searchEvidence');
 (async () => {
     const original = pipeline.executeSearch;
     const requests = [
+        ['Ok now can you look up the latest news on AI?', 'the latest news on AI'],
+        ['Can you search up any news on AI?', 'any news on AI'],
         ['Could you look up any latest news on AI', 'any latest news on AI'],
         ['Can you look up the newest information on AI online?', 'the newest information on AI'],
         ['Please search the web for recent AI news.', 'recent AI news'],
